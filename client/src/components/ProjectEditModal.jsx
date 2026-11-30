@@ -6,11 +6,6 @@ import { api } from '../api';
 import StaffPicker from './StaffPicker';
 import { PROJECT_TYPES, DELIVERY_LABELS, MEMO_MAX } from '../constants';
 
-// 確定日時（"YYYY-MM-DD HH:MM" または "YYYY-MM-DD"）を日付と時刻に分ける
-function splitConfirmed(value) {
-  const m = String(value || '').match(/(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?/);
-  return { date: m ? m[1] : '', time: m && m[2] ? m[2] : '' };
-}
 
 const overlay = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, overflowY: 'auto' };
 const panel = { background: 'var(--glass-bg)', backdropFilter: 'var(--glass-blur)', WebkitBackdropFilter: 'var(--glass-blur)', border: '1px solid var(--glass-border)', borderRadius: 20, padding: 24, width: '100%', maxWidth: 460, maxHeight: '92vh', overflowY: 'auto' };
@@ -20,7 +15,6 @@ export default function ProjectEditModal({ project, onClose, onSaved, addToast }
   const canEditDays = ['pending', 'scheduled'].includes(project.status);
   const candidateCount = (project.candidates || []).length;
   const initialTypes = String(project.project_type || '').split('・').map(t => t.trim()).filter(Boolean);
-  const initialConfirmed = splitConfirmed(project.confirmed_date);
 
   const [form, setForm] = useState({
     client_name: project.client_name || '',
@@ -29,10 +23,7 @@ export default function ProjectEditModal({ project, onClose, onSaved, addToast }
     delivery_method: project.delivery_method || 'remote',
     candidate_days: project.candidate_days || 1,
     memo: project.memo || '',
-    confirmed_date: initialConfirmed.date,
-    confirmed_time: initialConfirmed.time,
   });
-  const [notify, setNotify] = useState(true);
   const [step, setStep] = useState('input'); // input | confirm
   const [salesUsers, setSalesUsers] = useState([]);
   const [showSalesPicker, setShowSalesPicker] = useState(false);
@@ -49,8 +40,6 @@ export default function ProjectEditModal({ project, onClose, onSaved, addToast }
 
   // 変更された項目の一覧（確認画面と保存に使う）
   const joinedTypes = form.project_type.join('・');
-  const newConfirmed = form.confirmed_time ? `${form.confirmed_date} ${form.confirmed_time}` : form.confirmed_date;
-  const oldConfirmed = initialConfirmed.time ? `${initialConfirmed.date} ${initialConfirmed.time}` : initialConfirmed.date;
   const changes = [
     ['顧客名', project.client_name, form.client_name.trim(), 'client_name'],
     ['案件内容', project.project_type, joinedTypes, 'project_type'],
@@ -58,9 +47,7 @@ export default function ProjectEditModal({ project, onClose, onSaved, addToast }
     ['納品方法', DELIVERY_LABELS[project.delivery_method] || project.delivery_method, DELIVERY_LABELS[form.delivery_method], 'delivery_method'],
     ...(canEditDays ? [['希望候補日数', `${project.candidate_days || 1}日`, `${form.candidate_days}日`, 'candidate_days']] : []),
     ['備考', project.memo, form.memo.trim(), 'memo'],
-    ...(isConfirmed ? [['確定日時', oldConfirmed, newConfirmed, 'confirmed_date']] : []),
   ].filter(([, before, after]) => String(before ?? '') !== String(after ?? ''));
-  const dateChanged = changes.some(c => c[3] === 'confirmed_date');
 
   const validate = () => {
     if (!form.client_name.trim()) return '顧客名を入力してください';
@@ -69,7 +56,6 @@ export default function ProjectEditModal({ project, onClose, onSaved, addToast }
     if (!form.memo.trim()) return '備考を入力してください';
     if (form.memo.trim().length > MEMO_MAX) return `備考は${MEMO_MAX}文字以内で入力してください`;
     if (canEditDays && form.candidate_days < candidateCount) return `希望候補日数は登録済みの候補日（${candidateCount}件）以上にしてください`;
-    if (isConfirmed && !form.confirmed_date) return '確定日を入力してください';
     return null;
   };
 
@@ -87,7 +73,6 @@ export default function ProjectEditModal({ project, onClose, onSaved, addToast }
       let updated = null;
       const patch = {};
       for (const [, , , key] of changes) {
-        if (key === 'confirmed_date') continue;
         if (key === 'client_name') patch.client_name = form.client_name.trim();
         if (key === 'project_type') patch.project_type = joinedTypes;
         if (key === 'sales_rep') patch.sales_rep = form.sales_rep;
@@ -96,10 +81,7 @@ export default function ProjectEditModal({ project, onClose, onSaved, addToast }
         if (key === 'memo') patch.memo = form.memo.trim();
       }
       if (Object.keys(patch).length) updated = await api.updateProject(project.id, patch);
-      if (dateChanged) {
-        updated = await api.updateConfirmedDate(project.id, { date: form.confirmed_date, time: form.confirmed_time, notify });
-      }
-      addToast(dateChanged && notify ? '案件情報を更新し、日程変更を通知しました' : '案件情報を更新しました');
+      addToast('案件情報を更新しました');
       onSaved(updated);
     } catch (err) {
       addToast(err.message, 'error');
@@ -121,11 +103,6 @@ export default function ProjectEditModal({ project, onClose, onSaved, addToast }
               <div style={{ fontSize: '0.92rem', fontWeight: 600, wordBreak: 'break-all' }}>→ {after || '（未設定）'}</div>
             </div>
           ))}
-          {dateChanged && (
-            <div style={{ fontSize: '0.78rem', margin: '6px 0 12px', color: notify ? 'var(--text)' : 'var(--warning)' }}>
-              {notify ? '※ 担当営業・CS担当者に日程変更の通知メールを送信します' : '※ 日程変更の通知メールは送信しません（関係者へ別途ご連絡ください）'}
-            </div>
-          )}
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
             <button type="button" className="btn btn-ghost" style={{ flex: 1, whiteSpace: 'nowrap' }} onClick={() => setStep('input')} disabled={saving}>← 修正する</button>
             <button type="button" className="btn btn-primary" style={{ flex: 2 }} onClick={save} disabled={saving}>{saving ? '保存中...' : 'この内容で保存する'}</button>
@@ -209,17 +186,8 @@ export default function ProjectEditModal({ project, onClose, onSaved, addToast }
         </div>
 
         {isConfirmed && (
-          <div className="form-group" style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-            <label>確定日時</label>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input type="date" value={form.confirmed_date} onChange={e => set('confirmed_date', e.target.value)} style={{ flex: 3 }} />
-              <input type="time" value={form.confirmed_time} onChange={e => set('confirmed_time', e.target.value)} style={{ flex: 2 }} />
-            </div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.82rem', marginTop: 8, cursor: 'pointer' }}>
-              <input type="checkbox" checked={notify} onChange={e => setNotify(e.target.checked)} style={{ width: 'auto', margin: 0 }} />
-              日時を変更した場合、担当営業・CS担当者に通知メールを送る
-            </label>
-            <div style={{ fontSize: '0.7rem', color: 'var(--text-sub)', marginTop: 4 }}>CS担当者の変更は、確定日の欄の「CS担当者を変更」から行えます</div>
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-sub)', borderTop: '1px solid var(--border)', paddingTop: 10, marginBottom: 4 }}>
+            確定日時・CS担当の変更（リスケ）は、確定日の欄の「📅 日程変更（リスケ）」から行えます（変更理由と履歴が残ります）。
           </div>
         )}
 

@@ -1,12 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
 import ProjectEditModal from '../components/ProjectEditModal';
+import RescheduleModal from '../components/RescheduleModal';
 import { UrlListEditor, UrlListView, validateUrlRows, cleanUrlRows } from '../components/UrlListEditor';
 import { api } from '../api';
 import { useAuth } from '../hooks/useAuth';
 import { StatusBadge, formatDate, formatDateTime, STATUS_MAP } from '../components/StatusBadge';
 import StaffPicker from '../components/StaffPicker';
 
-import { DELIVERY_LABELS } from '../constants';
+import { DELIVERY_LABELS, MAX_CS_PER_CANDIDATE } from '../constants';
 
 export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
   const { user } = useAuth();
@@ -56,6 +57,9 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
   const chatListRef = useRef(null);
   // 管理者の「案件情報を編集」画面
   const [showEditModal, setShowEditModal] = useState(false);
+  // 管理者の「日程変更（リスケ）」画面と、変更履歴の開閉
+  const [showReschedule, setShowReschedule] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
 
   useEffect(() => {
     if (chatListRef.current) chatListRef.current.scrollTop = chatListRef.current.scrollHeight;
@@ -120,7 +124,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
   // 仮スケジュール確定（CS部員選択のみ・不足理由は設定完了時に入力済み）
   const handleConfirmSchedule = async () => {
     if (!confirmTarget) return;
-    if (selectedCs.length > 2) { addToast('CS部員は最大2名まで選択できます', 'error'); return; }
+    if (selectedCs.length > MAX_CS_PER_CANDIDATE) { addToast(`CS部員は最大${MAX_CS_PER_CANDIDATE}名まで選択できます`, 'error'); return; }
     setBusy(true);
     try {
       const updated = await api.confirmSchedule(projectId, {
@@ -141,7 +145,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
   const toggleCs = (name) => {
     setSelectedCs(prev =>
       prev.includes(name) ? prev.filter(n => n !== name)
-        : prev.length >= 2 ? (addToast('CS部員は最大2名まで選択できます', 'error'), prev)
+        : prev.length >= MAX_CS_PER_CANDIDATE ? (addToast(`CS部員は最大${MAX_CS_PER_CANDIDATE}名まで選択できます`, 'error'), prev)
         : [...prev, name]
     );
   };
@@ -268,11 +272,21 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
   };
 
   const handleDeleteCandidate = async (candidateId) => {
-    if (!confirm('この候補日を削除しますか？')) return;
+    const c = (project.candidates || []).find(x => x.id === candidateId);
+    const label = c ? `${c.label || ''} ${formatCandDate(c)}`.trim() : 'この候補日';
+    const remainingAfter = (project.candidates || []).length - 1;
+    const notes = [];
+    if (project.status === 'scheduled') {
+      notes.push('※ 営業担当には自動で通知されません。必要に応じてメッセージでお知らせいただくか、候補日を整えてから「候補日の設定完了」で再通知してください。');
+      if (remainingAfter === 0) notes.push('※ 候補日が0件になるため、案件は「候補日待ち」に戻ります。');
+    }
+    if (!confirm(`「${label}」を削除しますか？${notes.length ? '\n\n' + notes.join('\n') : ''}`)) return;
     setBusy(true);
     try {
-      const updatedCands = await api.deleteCandidate(projectId, candidateId);
-      setProject(p => ({ ...p, candidates: updatedCands }));
+      await api.deleteCandidate(projectId, candidateId);
+      // ステータスが「候補日待ち」に戻る場合もあるため、案件ごと読み直す
+      const fresh = await api.getProject(projectId);
+      setProject(fresh);
       addToast('候補日を削除しました');
       onRefresh();
     } catch (err) { addToast(err.message, 'error'); }
@@ -330,6 +344,21 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
       const updated = await api.updateProject(projectId, { candidate_days: maxDays + 1 });
       setProject(p => ({ ...p, ...updated, candidates: p.candidates }));
       addToast(`候補日の上限を${maxDays + 1}日に増やしました`);
+    } catch (err) { addToast(err.message, 'error'); }
+    finally { setBusy(false); }
+  };
+
+  // 希望候補日数を1日減らす（登録済みの候補日数より少なくはできない。サーバー側でも同じチェック）
+  const handleDecreaseMaxDays = async () => {
+    const maxDays = project.candidate_days || 1;
+    const count = (project.candidates || []).length;
+    if (maxDays <= 1) { addToast('希望候補日数は1日より少なくできません', 'error'); return; }
+    if (maxDays - 1 < count) { addToast(`候補日が${count}件登録されています。先に不要な候補日を「削除」してください`, 'error'); return; }
+    setBusy(true);
+    try {
+      const updated = await api.updateProject(projectId, { candidate_days: maxDays - 1 });
+      setProject(p => ({ ...p, ...updated, candidates: p.candidates }));
+      addToast(`候補日の上限を${maxDays - 1}日に減らしました`);
     } catch (err) { addToast(err.message, 'error'); }
     finally { setBusy(false); }
   };
@@ -617,7 +646,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
 
       {/* ヘッダー */}
       <div style={{ display:'flex',alignItems:'center',gap:12,marginBottom:20 }}>
-        <button className="btn btn-ghost btn-sm" onClick={onBack}>← 戻る</button>
+        <button className="btn btn-ghost btn-sm" onClick={onBack} style={{ whiteSpace:'nowrap', flexShrink:0 }}>← 戻る</button>
         <StatusBadge status={project.status} />
         <div style={{ marginLeft:'auto', display:'flex', gap:6, flexWrap:'wrap', justifyContent:'flex-end' }}>
           {(isOwner || isAdmin) && (
@@ -656,7 +685,15 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
               <div style={{ fontSize:'0.75rem',color:'var(--success)',marginTop:2 }}>CS担当：{project.cs_members.join('、')}</div>
             )}
             {isAdmin && (
-              <div style={{ marginTop:8 }}>
+              <div style={{ marginTop:8, display:'flex', gap:6, flexWrap:'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setShowReschedule(true)}
+                  style={{ borderColor:'rgba(16,185,129,0.4)',color:'var(--success)' }}
+                >
+                  📅 日程変更（リスケ）
+                </button>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
@@ -674,7 +711,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
                     onChange={handleUpdateConfirmedCs}
                     onClose={() => setShowEditCsPicker(false)}
                     multi={true}
-                    max={2}
+                    max={MAX_CS_PER_CANDIDATE}
                     addToast={addToast}
                   />
                 )}
@@ -682,6 +719,48 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
             )}
           </div>
         </div>
+      )}
+
+      {/* 日程変更（リスケ）の履歴：確定済み・納品済みの案件で、変更があった場合に表示 */}
+      {(project.reschedule_history || []).length > 0 && (
+        <div className="card" style={{ marginBottom:16, padding:'10px 14px' }}>
+          <button type="button" onClick={() => setShowHistory(v => !v)} aria-expanded={showHistory}
+            style={{ background:'none', border:'none', padding:0, color:'var(--text)', fontFamily:'inherit', fontSize:'0.85rem', fontWeight:600, cursor:'pointer', width:'100%', textAlign:'left' }}>
+            🔁 日程変更（リスケ）の履歴：{project.reschedule_history.length}回 {showHistory ? '▲' : '▼'}
+          </button>
+          {showHistory && (
+            <div style={{ marginTop:8, display:'flex', flexDirection:'column', gap:8 }}>
+              {[...project.reschedule_history].reverse().map((h, i) => (
+                <div key={i} style={{ fontSize:'0.78rem', lineHeight:1.6, borderTop: i ? '1px solid var(--border)' : 'none', paddingTop: i ? 8 : 0 }}>
+                  <div style={{ color:'var(--text-sub)' }}>
+                    {new Date(h.at).toLocaleString('ja-JP', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' })}　{h.by || '管理者'} が変更
+                  </div>
+                  <div>日時：{formatDateTime(h.old_date)} → <b>{formatDateTime(h.new_date)}</b></div>
+                  {(h.old_cs || []).join() !== (h.new_cs || []).join() && (
+                    <div>CS担当：{(h.old_cs || []).join('、') || 'なし'} → <b>{(h.new_cs || []).join('、')}</b></div>
+                  )}
+                  <div>理由：{h.reason}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {showReschedule && (
+        <RescheduleModal
+          project={project}
+          projectArea={projectArea}
+          csMembers={csMembers}
+          onClose={() => setShowReschedule(false)}
+          onSaved={(updated) => {
+            if (updated) setProject(p => ({ ...p, ...updated }));
+            setShowReschedule(false);
+            setShowHistory(true);
+            loadMessages();   // チャット欄に記録された変更内容を表示
+            onRefresh();
+          }}
+          addToast={addToast}
+        />
       )}
 
       {/* キャンセルバナー */}
@@ -768,16 +847,20 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
         <div className="card">
           <div style={{ display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12 }}>
             <div className="section-title" style={{ marginBottom:0 }}>{isConfirmed ? '確定スケジュール' : '候補日'}</div>
-            <div style={{ display:'flex', gap:6 }}>
+            <div style={{ display:'flex', gap:6, flexWrap:'wrap', justifyContent:'flex-end' }}>
               {canEditCandidates && !editingCandidateId && (
-                <button
-                  className="btn btn-ghost btn-sm"
-                  onClick={handleIncreaseMaxDays}
-                  disabled={busy}
-                  title="希望候補日数を1日増やして、追加で候補日を登録できるようにします"
-                >
-                  🔧 候補日数+1
-                </button>
+                // 希望候補日数の増減（−：登録済みの候補日数より少なくはできない）
+                <div style={{ display:'flex', alignItems:'center', gap:4, fontSize:'0.75rem', color:'var(--text-sub)', whiteSpace:'nowrap' }}>
+                  候補日数
+                  <button className="btn btn-ghost btn-sm" onClick={handleDecreaseMaxDays} aria-label="候補日数を1日減らす"
+                    disabled={busy || maxDays <= 1 || maxDays - 1 < cands.length}
+                    title={maxDays - 1 < cands.length ? '登録済みの候補日より少なくはできません（先に候補日を削除してください）' : '希望候補日数を1日減らします'}
+                    style={{ padding:'2px 10px', minWidth:32 }}>−</button>
+                  <b style={{ color:'var(--text)', minWidth:28, textAlign:'center' }}>{maxDays}日</b>
+                  <button className="btn btn-ghost btn-sm" onClick={handleIncreaseMaxDays} aria-label="候補日数を1日増やす"
+                    disabled={busy || maxDays >= 10} title="希望候補日数を1日増やして、追加で候補日を登録できるようにします"
+                    style={{ padding:'2px 10px', minWidth:32 }}>＋</button>
+                </div>
               )}
               {canEditCandidates && cands.length < maxDays && !editingCandidateId && (
                 <button className="btn btn-ghost btn-sm" onClick={() => {
@@ -860,7 +943,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
               {isAdmin && csMembers.length > 0 && (
                 <div className="form-group" style={{ marginBottom:8 }}>
                   <div style={{ fontSize:'0.72rem',color:'var(--text-sub)',marginBottom:6,fontWeight:600,textTransform:'none',letterSpacing:0 }}>
-                    この候補日のCS部員 *（1〜2名）
+                    この候補日のCS部員 *（1〜{MAX_CS_PER_CANDIDATE}名）
                   </div>
                   <button
                     type="button"
@@ -884,7 +967,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
                       onChange={(names) => setNewCandidate(prev => ({ ...prev, cs_members: names }))}
                       onClose={() => setShowCandidateCsPicker(false)}
                       multi={true}
-                      max={2}
+                      max={MAX_CS_PER_CANDIDATE}
                       addToast={addToast}
                     />
                   )}

@@ -63,7 +63,7 @@ function toRow(p) {
     deliveryPlain: p.delivery_method === 'onsite' ? '現地訪問' : p.delivery_method === 'remote' ? 'リモート' : '',
     plannedYmd: planned.ymd,
     plannedText: planned.ymd
-      ? `${shortDate(planned.ymd)}${planned.time ? ' ' + planned.time : ''}${planned.confirmed ? '' : '（候補）'}${planned.extra ? ` 他${planned.extra}件` : ''}`
+      ? `${shortDate(planned.ymd)}${planned.time ? ' ' + planned.time : ''}${planned.confirmed ? '' : '（候補）'}${planned.extra ? ` 他${planned.extra}件` : ''}${(p.reschedule_history || []).length ? `（リスケ${p.reschedule_history.length}回）` : ''}`
       : '',
     plannedSort: planned.ymd ? `${planned.ymd} ${planned.time}` : '9999',
     cs: csOf(p),
