@@ -303,17 +303,20 @@ CS担当者：{{cs_members}}
   },
   schedule_changed: {
     subject: '【日程変更】{{project_type}}（{{client_name}}）',
-    body: `確定済み案件の日程が管理者により変更されました。
+    body: `確定済み案件の日程が管理者により変更されました（リスケ）。
 
 案件内容：{{project_type}}
 顧客名：{{client_name}}
 案件ID：{{case_id}}
 担当営業：{{sales_rep}}
-CS担当：{{cs_members}}
+
 変更前の日時：{{old_confirmed_date}}
 変更後の日時：{{new_confirmed_date}}
+変更前のCS担当：{{old_cs_members}}
+変更後のCS担当：{{new_cs_members}}
+変更理由：{{reschedule_reason}}
 
-予定の変更をお願いします。
+お手数ですが、予定の変更をお願いします。
 
 ▼ 下のボタンからこの案件をすぐに確認できます（ログイン後、自動でこの案件が開きます）`
   },
@@ -643,6 +646,8 @@ async function initDB() {
     // 依頼した本人が引き続き案件・メッセージを見られるようにするため
     await client.query(`ALTER TABLE projects ADD COLUMN IF NOT EXISTS requested_by TEXT`);
     await client.query(`UPDATE projects SET requested_by = sales_rep WHERE requested_by IS NULL`);
+    // 日程変更（リスケ）の履歴：[{at, by, old_date, new_date, old_cs, new_cs, reason}] をJSON文字列で保存
+    await client.query(`ALTER TABLE projects ADD COLUMN IF NOT EXISTS reschedule_history TEXT DEFAULT '[]'`);
     // 自動キャンセルの事前警告を送った日時（同じ案件に警告メールを何度も送らないため）
     await client.query(`ALTER TABLE projects ADD COLUMN IF NOT EXISTS auto_cancel_warned_at TIMESTAMPTZ`);
     // パスワード変更日時（これより前に発行されたログインを無効にするため）
@@ -926,18 +931,24 @@ app.delete('/api/blocked-dates/:id', async (req, res) => {
 });
 
 // ── Conflict check ────────────────────────────────────────────
-app.get('/api/schedule/conflicts', async (req, res) => {
-  const { date, time, exclude_project_id, area } = req.query;
-  if (!date) return res.status(400).json({ error: 'date required' });
+// 予定不可日に当たるか（終日、または時刻が不可の時間帯に入る場合）。当たればその設定を返す
+async function findBlocked(date, time, area) {
   const blockedQ = area ? 'SELECT * FROM blocked_dates WHERE date=$1 AND area=$2' : 'SELECT * FROM blocked_dates WHERE date=$1';
   const { rows: blocked } = await pool.query(blockedQ, area ? [date, area] : [date]);
-  const isBlocked = blocked.some(b => {
+  return blocked.find(b => {
     if (!b.time_from && !b.time_to) return true;
     if (!time) return true;
     if (b.time_from && time < b.time_from) return false;
     if (b.time_to && time > b.time_to) return false;
     return true;
-  });
+  }) || null;
+}
+app.get('/api/schedule/conflicts', async (req, res) => {
+  const { date, time, exclude_project_id, area } = req.query;
+  if (!date) return res.status(400).json({ error: 'date required' });
+  const blockedRow = await findBlocked(date, time, area);
+  const isBlocked = !!blockedRow;
+  const blocked = blockedRow ? [blockedRow] : [];
   const params = [date];
   let extra = '';
   if (time) { params.push(time); extra += ` AND (sc.candidate_time=$${params.length} OR sc.candidate_time='')`; }
@@ -1004,7 +1015,7 @@ function parseJsonArray(text) {
   try { const v = JSON.parse(text || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 function parseProject(p) {
-  return { ...p, cs_members: parseJsonArray(p.cs_members), client_urls: parseUrlList(p) };
+  return { ...p, cs_members: parseJsonArray(p.cs_members), client_urls: parseUrlList(p), reschedule_history: parseJsonArray(p.reschedule_history) };
 }
 const parseCandidate = (c) => ({ ...c, cs_members: parseJsonArray(c.cs_members) });
 
@@ -1027,6 +1038,8 @@ function checkCandidateDays(v) {
   return null;
 }
 const VALID_STATUSES = ['pending', 'scheduled', 'confirmed', 'delivered', 'cancelled'];
+// 1候補日（確定後は1案件）あたりのCS担当者の上限（画面側の client/src/constants.js と同じ値にする）
+const MAX_CS_PER_CANDIDATE = 3;
 
 const MAX_URLS = 10;
 const MAX_URL_LABEL = 30;
@@ -1194,7 +1207,7 @@ app.post('/api/projects/:id/candidates', async (req, res) => {
   const { date, date_to, time, cs_members, sales_rep } = req.body;
   if (!date) return res.status(400).json({ error: '日付は必須です' });
   if (!cs_members || !cs_members.length) return res.status(400).json({ error: 'CS担当者を1名以上選択してください' });
-  if (cs_members.length > 2) return res.status(400).json({ error: 'CS担当者は最大2名までです' });
+  if (cs_members.length > MAX_CS_PER_CANDIDATE) return res.status(400).json({ error: `CS担当者は最大${MAX_CS_PER_CANDIDATE}名までです` });
   const { rows: existing } = await pool.query('SELECT * FROM projects WHERE id=$1', [req.params.id]);
   if (!existing[0]) return res.status(404).json({ error: '案件が見つかりません' });
   if (['confirmed', 'delivered', 'cancelled'].includes(existing[0].status)) {
@@ -1222,8 +1235,8 @@ app.post('/api/projects/:id/candidates', async (req, res) => {
 app.put('/api/projects/:id/candidates/:candidateId', async (req, res) => {
   const { date, date_to, time, cs_members, sales_rep } = req.body;
   if (!date) return res.status(400).json({ error: '日付は必須です' });
-  if (cs_members !== undefined && (!cs_members.length || cs_members.length > 2)) {
-    return res.status(400).json({ error: 'CS担当者は1〜2名で選択してください' });
+  if (cs_members !== undefined && (!cs_members.length || cs_members.length > MAX_CS_PER_CANDIDATE)) {
+    return res.status(400).json({ error: `CS担当者は1〜${MAX_CS_PER_CANDIDATE}名で選択してください` });
   }
   const { rows } = await pool.query('SELECT * FROM schedule_candidates WHERE id=$1 AND project_id=$2', [req.params.candidateId, req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: '候補日が見つかりません' });
@@ -1246,12 +1259,23 @@ app.put('/api/projects/:id/candidates/:candidateId', async (req, res) => {
 app.delete('/api/projects/:id/candidates/:candidateId', async (req, res) => {
   const { rows } = await pool.query('SELECT * FROM schedule_candidates WHERE id=$1 AND project_id=$2', [req.params.candidateId, req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: '候補日が見つかりません' });
+  const { rows: proj } = await pool.query('SELECT status FROM projects WHERE id=$1', [req.params.id]);
+  if (['confirmed', 'delivered', 'cancelled'].includes(proj[0]?.status)) {
+    return res.status(400).json({ error: '確定済み・納品済み・キャンセル済みの案件の候補日は削除できません（確定後の日程変更は「日程変更（リスケ）」から）' });
+  }
   await pool.query('DELETE FROM schedule_candidates WHERE id=$1', [req.params.candidateId]);
   const { rows: remaining } = await pool.query('SELECT * FROM schedule_candidates WHERE project_id=$1 ORDER BY candidate_date', [req.params.id]);
   for (let i = 0; i < remaining.length; i++) {
     await pool.query('UPDATE schedule_candidates SET label=$1 WHERE id=$2', [`第${i+1}候補`, remaining[i].id]);
   }
-  await pool.query('UPDATE projects SET updated_at=NOW() WHERE id=$1', [req.params.id]);
+  if (!remaining.length && proj[0]?.status === 'scheduled') {
+    // 仮スケ設定済みで候補日が1件もなくなったら「候補日待ち」に戻す
+    // （営業が確定できない状態のまま、自動キャンセルの期限だけ進むのを防ぐ）
+    await pool.query(
+      "UPDATE projects SET status='pending', scheduled_at=NULL, auto_cancel_warned_at=NULL, updated_at=NOW() WHERE id=$1", [req.params.id]);
+  } else {
+    await pool.query('UPDATE projects SET updated_at=NOW() WHERE id=$1', [req.params.id]);
+  }
   const { rows: updated } = await pool.query('SELECT * FROM schedule_candidates WHERE project_id=$1 ORDER BY candidate_date', [req.params.id]);
   res.json(updated.map(r => ({ ...r, cs_members: JSON.parse(r.cs_members || '[]') })));
 });
@@ -1358,44 +1382,92 @@ app.post('/api/projects/:id/confirm-schedule', async (req, res) => {
   res.json(project);
 });
 
-// 確定済み案件の確定日時を変更（管理者のみ）。notify=true なら担当営業・依頼した営業・CS担当へ変更通知
-app.put('/api/projects/:id/confirmed-date', async (req, res) => {
+// 確定済み案件の日程変更（リスケ）。管理者のみ。
+// 新しい日時・CS担当・変更理由を受け取り、履歴に残し、チャットにも記録する。
+// notify=true なら担当営業・依頼した営業・変更前後のCS担当に「日程変更」メールを送る。
+app.post('/api/projects/:id/reschedule', async (req, res) => {
   if (!isAdminReq(req)) return res.status(403).json({ error: 'この操作は管理者のみ可能です' });
-  const { date, time, notify } = req.body || {};
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return res.status(400).json({ error: '確定日を正しく入力してください' });
+  const { date, time, cs_members, reason, notify } = req.body || {};
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) || isNaN(new Date(date))) return res.status(400).json({ error: '変更後の日付を正しく入力してください' });
   if (time && !/^\d{2}:\d{2}$/.test(String(time))) return res.status(400).json({ error: '時刻を正しく入力してください' });
+  if (!Array.isArray(cs_members) || !cs_members.length || cs_members.some(n => typeof n !== 'string' || !n.trim())) {
+    return res.status(400).json({ error: 'CS担当者を1名以上選択してください' });
+  }
+  if (cs_members.length > MAX_CS_PER_CANDIDATE) return res.status(400).json({ error: `CS担当者は最大${MAX_CS_PER_CANDIDATE}名までです` });
+  const reasonText = String(reason || '').trim();
+  if (!reasonText) return res.status(400).json({ error: '変更理由を入力してください' });
+  if (reasonText.length > 200) return res.status(400).json({ error: '変更理由は200文字以内で入力してください' });
+
   const { rows } = await pool.query('SELECT * FROM projects WHERE id=$1', [req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: '案件が見つかりません' });
   const p = parseProject(rows[0]);
-  if (p.status !== 'confirmed') return res.status(400).json({ error: '確定済みの案件のみ確定日時を変更できます' });
+  if (p.status !== 'confirmed') return res.status(400).json({ error: '日程確定済みの案件のみ日程を変更できます' });
+
   const newDate = time ? `${date} ${time}` : date;   // 日程確定時と同じ形式
   const oldDate = p.confirmed_date || '';
-  if (newDate === oldDate) return res.json({ ...p, candidates: [] });
-  await pool.query('UPDATE projects SET confirmed_date=$1, updated_at=NOW() WHERE id=$2', [newDate, req.params.id]);
-  const { rows: updated } = await pool.query('SELECT * FROM projects WHERE id=$1', [req.params.id]);
-  const project = { ...parseProject(updated[0]), candidates: [] };
+  const oldCs = p.cs_members || [];
+  const newCs = [...new Set(cs_members.map(n => n.trim()))];
+  const sameCs = oldCs.length === newCs.length && oldCs.every(n => newCs.includes(n));
+  if (newDate === oldDate && sameCs) return res.status(400).json({ error: '日時もCS担当も変更されていません' });
+
+  // 予定不可日のチェック（候補日の登録と同じルール）。日付・時刻を変えるときだけ確認
+  if (newDate !== oldDate) {
+    const area = await getSalesArea(p.sales_rep);
+    const blocked = await findBlocked(date, time, area);
+    if (blocked) {
+      return res.status(400).json({ error: `この日時は予定不可日に設定されています${blocked.reason ? `（${blocked.reason}）` : ''}` });
+    }
+  }
+
+  const entry = {
+    at: new Date().toISOString(), by: req.auth.name,
+    old_date: oldDate, new_date: newDate, old_cs: oldCs, new_cs: newCs, reason: reasonText,
+  };
+  const history = [...(p.reschedule_history || []), entry];
+  await pool.query(
+    'UPDATE projects SET confirmed_date=$1, cs_members=$2, reschedule_history=$3, updated_at=NOW() WHERE id=$4',
+    [newDate, JSON.stringify(newCs), JSON.stringify(history), req.params.id]);
+
+  // チャットにも記録（営業がメッセージ欄で経緯を確認できるように。この記録自体はメール通知しない）
+  const fmt = (d) => d || '（未設定）';
+  const note = [
+    '【日程変更（リスケ）】',
+    `日時：${fmt(oldDate)} → ${fmt(newDate)}`,
+    sameCs ? `CS担当：${newCs.join('、')}（変更なし）` : `CS担当：${oldCs.join('、') || 'なし'} → ${newCs.join('、')}`,
+    `理由：${reasonText}`,
+  ].join('\n');
+  await pool.query(
+    'INSERT INTO project_messages (id,project_id,sender_login_id,sender_name,sender_role,body) VALUES ($1,$2,$3,$4,$5,$6)',
+    [uuidv4(), req.params.id, req.auth.login_id || '', req.auth.name || '管理者', 'admin', note]);
+
   if (notify) {
     try {
       const names = [...new Set([p.sales_rep, p.requested_by].filter(Boolean))];
-      const lists = await Promise.all(names.map(n => buildRecipients(n, p.cs_members || [])));
+      // 変更前のCS担当（外れた人）にも届くよう、前後のCS担当をまとめて宛先にする
+      const csAll = [...new Set([...oldCs, ...newCs])];
+      const lists = await Promise.all(names.map(n => buildRecipients(n, csAll)));
       const allTo = [...new Set(lists.flat())];
       if (allTo.length) {
         await sendTemplatedEmail('schedule_changed', allTo, {
           case_id: p.case_id || '', project_type: p.project_type, client_name: p.client_name, sales_rep: p.sales_rep,
-          cs_members: (p.cs_members || []).join('、') || 'なし',
-          old_confirmed_date: oldDate, new_confirmed_date: newDate, detail_url: buildDetailUrl(p.id),
+          cs_members: newCs.join('、'),
+          old_confirmed_date: fmt(oldDate), new_confirmed_date: fmt(newDate),
+          old_cs_members: oldCs.join('、') || 'なし', new_cs_members: newCs.join('、'),
+          reschedule_reason: reasonText, detail_url: buildDetailUrl(p.id),
         });
       }
     } catch (e) { console.error('[日程変更メール送信エラー]', e.message); }
   }
-  res.json(project);
+  const { rows: updated } = await pool.query('SELECT * FROM projects WHERE id=$1', [req.params.id]);
+  const { rows: cands } = await pool.query('SELECT * FROM schedule_candidates WHERE project_id=$1 ORDER BY candidate_date', [req.params.id]);
+  res.json({ ...parseProject(updated[0]), candidates: cands.map(parseCandidate) });
 });
 
 // 確定済み案件のCS担当者を変更（管理者のみ・変更通知メール送信）
 app.put('/api/projects/:id/cs-members', async (req, res) => {
   const { cs_members } = req.body;
   if (!cs_members || !cs_members.length) return res.status(400).json({ error: 'CS担当者を1名以上選択してください' });
-  if (cs_members.length > 2) return res.status(400).json({ error: 'CS担当者は最大2名までです' });
+  if (cs_members.length > MAX_CS_PER_CANDIDATE) return res.status(400).json({ error: `CS担当者は最大${MAX_CS_PER_CANDIDATE}名までです` });
   const { rows } = await pool.query('SELECT * FROM projects WHERE id=$1', [req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: '案件が見つかりません' });
   const p = parseProject(rows[0]);
