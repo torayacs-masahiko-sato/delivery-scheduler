@@ -207,7 +207,22 @@ CS担当者：{{cs_members}}
 この日程のCS担当者：{{cs_members}}
 キャンセル理由：{{cancel_reason}}
 
-再スケジュールが必要な場合は新規案件として再申請してください。
+再開が必要な場合は管理者にご連絡ください。
+
+▼ 下のボタンからこの案件をすぐに確認できます（ログイン後、自動でこの案件が開きます）`
+  },
+  cancel_restored: {
+    subject: '【キャンセル取り消し】{{project_type}}（{{client_name}}）',
+    body: `キャンセルされていた案件を、管理者が元に戻しました。
+
+案件内容：{{project_type}}
+顧客名：{{client_name}}
+案件ID：{{case_id}}
+担当営業：{{sales_rep}}
+現在の状態：{{restored_status}}
+確定日：{{confirmed_date}}
+CS担当：{{cs_members}}
+取り消しの理由：{{restore_reason}}
 
 ▼ 下のボタンからこの案件をすぐに確認できます（ログイン後、自動でこの案件が開きます）`
   },
@@ -249,7 +264,7 @@ CS担当者：{{cs_members}}
 担当営業：{{sales_rep}}
 キャンセル理由：仮スケジュール設定から10営業日経過のため自動キャンセル
 
-再スケジュールが必要な場合は新規案件として再申請してください。
+再開が必要な場合は管理者にご連絡ください。
 
 ▼ 下のボタンからこの案件をすぐに確認できます（ログイン後、自動でこの案件が開きます）`
   },
@@ -648,6 +663,8 @@ async function initDB() {
     await client.query(`UPDATE projects SET requested_by = sales_rep WHERE requested_by IS NULL`);
     // 日程変更（リスケ）の履歴：[{at, by, old_date, new_date, old_cs, new_cs, reason}] をJSON文字列で保存
     await client.query(`ALTER TABLE projects ADD COLUMN IF NOT EXISTS reschedule_history TEXT DEFAULT '[]'`);
+    // キャンセルとキャンセル取り消しの履歴：[{type:'cancel'|'restore', at, by, from, to, reason}]
+    await client.query(`ALTER TABLE projects ADD COLUMN IF NOT EXISTS cancel_history TEXT DEFAULT '[]'`);
     // 自動キャンセルの事前警告を送った日時（同じ案件に警告メールを何度も送らないため）
     await client.query(`ALTER TABLE projects ADD COLUMN IF NOT EXISTS auto_cancel_warned_at TIMESTAMPTZ`);
     // パスワード変更日時（これより前に発行されたログインを無効にするため）
@@ -1015,7 +1032,7 @@ function parseJsonArray(text) {
   try { const v = JSON.parse(text || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 function parseProject(p) {
-  return { ...p, cs_members: parseJsonArray(p.cs_members), client_urls: parseUrlList(p), reschedule_history: parseJsonArray(p.reschedule_history) };
+  return { ...p, cs_members: parseJsonArray(p.cs_members), client_urls: parseUrlList(p), reschedule_history: parseJsonArray(p.reschedule_history), cancel_history: parseJsonArray(p.cancel_history) };
 }
 const parseCandidate = (c) => ({ ...c, cs_members: parseJsonArray(c.cs_members) });
 
@@ -1506,7 +1523,9 @@ app.post('/api/projects/:id/cancel', async (req, res) => {
   if (['cancelled', 'delivered'].includes(p.status)) {
     return res.status(400).json({ error: 'キャンセル済み・納品済みの案件はキャンセルできません' });
   }
-  await pool.query(`UPDATE projects SET status='cancelled', cancel_reason=$1, updated_at=NOW() WHERE id=$2`, [reason.trim(), req.params.id]);
+  const cancelEntry = { type: 'cancel', at: new Date().toISOString(), by: req.auth.name, from: p.status, to: 'cancelled', reason: reason.trim() };
+  await pool.query(`UPDATE projects SET status='cancelled', cancel_reason=$1, cancel_history=$2, updated_at=NOW() WHERE id=$3`,
+    [reason.trim(), JSON.stringify([...(p.cancel_history || []), cancelEntry]), req.params.id]);
   await pool.query('DELETE FROM schedule_candidates WHERE project_id=$1', [req.params.id]);
   const { rows: updated } = await pool.query('SELECT * FROM projects WHERE id=$1', [req.params.id]);
   const allTo = await buildRecipients(p.sales_rep, p.cs_members);
@@ -1519,6 +1538,63 @@ app.post('/api/projects/:id/cancel', async (req, res) => {
       detail_url: buildDetailUrl(p.id),
     });
   }
+  res.json({ ...parseProject(updated[0]), candidates: [] });
+});
+
+// キャンセルの取り消し（管理者のみ）
+// to='pending'  ：候補日待ちに戻す（キャンセル時に候補日は削除済みのため、候補日を登録し直す）
+// to='confirmed'：日程確定に戻す（キャンセル前に日程確定していた案件のみ。確定日・CS担当はそのまま）
+app.post('/api/projects/:id/restore', async (req, res) => {
+  if (!isAdminReq(req)) return res.status(403).json({ error: 'この操作は管理者のみ可能です' });
+  const { to, reason, notify } = req.body || {};
+  if (!['pending', 'confirmed'].includes(to)) return res.status(400).json({ error: '戻し先の指定が正しくありません' });
+  const reasonText = String(reason || '').trim();
+  if (!reasonText) return res.status(400).json({ error: '取り消しの理由を入力してください' });
+  if (reasonText.length > 200) return res.status(400).json({ error: '取り消しの理由は200文字以内で入力してください' });
+  const { rows } = await pool.query('SELECT * FROM projects WHERE id=$1', [req.params.id]);
+  if (!rows[0]) return res.status(404).json({ error: '案件が見つかりません' });
+  const p = parseProject(rows[0]);
+  if (p.status !== 'cancelled') return res.status(400).json({ error: 'キャンセル済みの案件のみ元に戻せます' });
+  if (to === 'confirmed' && !p.confirmed_date) {
+    return res.status(400).json({ error: 'この案件は日程確定前にキャンセルされたため、「候補日待ち」にのみ戻せます' });
+  }
+  const entry = { type: 'restore', at: new Date().toISOString(), by: req.auth.name, from: 'cancelled', to, reason: reasonText };
+  const history = JSON.stringify([...(p.cancel_history || []), entry]);
+  if (to === 'confirmed') {
+    await pool.query(
+      `UPDATE projects SET status='confirmed', cancel_reason='', cancel_history=$1, updated_at=NOW() WHERE id=$2`,
+      [history, req.params.id]);
+  } else {
+    // 候補日待ちに戻す：確定日・CS担当・自動キャンセルの起点などはリセット（候補日から決め直すため）
+    await pool.query(
+      `UPDATE projects SET status='pending', cancel_reason='', confirmed_date=NULL, cs_members='[]',
+              scheduled_at=NULL, auto_cancel_warned_at=NULL, cancel_history=$1, updated_at=NOW() WHERE id=$2`,
+      [history, req.params.id]);
+  }
+  const statusLabel = to === 'confirmed' ? '日程確定' : '候補日待ち';
+  // メッセージ欄にも記録（営業が経緯を確認できるように。この記録自体はメール通知しない）
+  await pool.query(
+    'INSERT INTO project_messages (id,project_id,sender_login_id,sender_name,sender_role,body) VALUES ($1,$2,$3,$4,$5,$6)',
+    [uuidv4(), req.params.id, req.auth.login_id || '', req.auth.name || '管理者', 'admin',
+     `【キャンセル取り消し】\n「${statusLabel}」に戻しました\n理由：${reasonText}`]);
+  if (notify) {
+    try {
+      const names = [...new Set([p.sales_rep, p.requested_by].filter(Boolean))];
+      const cs = to === 'confirmed' ? (p.cs_members || []) : [];
+      const lists = await Promise.all(names.map(n => buildRecipients(n, cs)));
+      const allTo = [...new Set(lists.flat())];
+      if (allTo.length) {
+        await sendTemplatedEmail('cancel_restored', allTo, {
+          case_id: p.case_id || '', project_type: p.project_type, client_name: p.client_name, sales_rep: p.sales_rep,
+          restored_status: statusLabel,
+          confirmed_date: to === 'confirmed' ? (p.confirmed_date || '') : '未確定（候補日を調整します）',
+          cs_members: cs.length ? cs.join('、') : 'なし',
+          restore_reason: reasonText, detail_url: buildDetailUrl(p.id),
+        });
+      }
+    } catch (e) { console.error('[キャンセル取り消しメール送信エラー]', e.message); }
+  }
+  const { rows: updated } = await pool.query('SELECT * FROM projects WHERE id=$1', [req.params.id]);
   res.json({ ...parseProject(updated[0]), candidates: [] });
 });
 
@@ -1657,8 +1733,10 @@ async function runAutoCancel() {
         if (todayStr >= deadlineStr) {
           // 状態を条件に入れて更新（同時に確定・キャンセルされた案件を誤って上書きしない）
           const r = await pool.query(
-            `UPDATE projects SET status='cancelled', cancel_reason='未確定のため（自動キャンセル）', updated_at=NOW()
-              WHERE id=$1 AND status='scheduled'`, [p.id]);
+            `UPDATE projects SET status='cancelled', cancel_reason='未確定のため（自動キャンセル）', updated_at=NOW(),
+                    cancel_history=$2
+              WHERE id=$1 AND status='scheduled'`,
+            [p.id, JSON.stringify([...(p.cancel_history || []), { type: 'cancel', at: new Date().toISOString(), by: '自動キャンセル', from: 'scheduled', to: 'cancelled', reason: '未確定のため（自動キャンセル）' }])]);
           if (!r.rowCount) continue;
           await pool.query('DELETE FROM schedule_candidates WHERE project_id=$1', [p.id]);
           console.log(`[AutoCancel] 自動キャンセル: ${p.case_id}`);
@@ -1759,8 +1837,18 @@ app.use((err, req, res, _next) => {
   res.status(500).json({ error: 'サーバーでエラーが発生しました。時間をおいてもう一度お試しください' });
 });
 
+// 自動キャンセル（仮スケ設定済みのまま10営業日たった案件を自動でキャンセル）は、運用方針により停止中。
+// 仮スケ設定済みの案件は自動キャンセルの対象にしない＝自動キャンセルの対象がなくなるため、処理自体を動かさない。
+// 再開する場合は Render の環境変数に AUTO_CANCEL_ENABLED=true を設定する（処理の中身は runAutoCancel に残してある）。
+const AUTO_CANCEL_ENABLED = String(process.env.AUTO_CANCEL_ENABLED || '').toLowerCase() === 'true';
+
 initDB().then(() => {
   app.listen(PORT, () => console.log(`🚀 Server on port ${PORT}`));
-  setInterval(runAutoCancel, 60 * 60 * 1000);
-  runAutoCancel();
+  if (AUTO_CANCEL_ENABLED) {
+    console.log('⏰ 自動キャンセル：有効（AUTO_CANCEL_ENABLED=true）');
+    setInterval(runAutoCancel, 60 * 60 * 1000);
+    runAutoCancel();
+  } else {
+    console.log('⏸ 自動キャンセル：停止中（仮スケ設定済みの案件は自動キャンセルされません）');
+  }
 }).catch(err => { console.error('DB init failed:', err); process.exit(1); });
