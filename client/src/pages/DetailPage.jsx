@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import ProjectEditModal from '../components/ProjectEditModal';
 import RescheduleModal from '../components/RescheduleModal';
+import RestoreModal from '../components/RestoreModal';
 import { UrlListEditor, UrlListView, validateUrlRows, cleanUrlRows } from '../components/UrlListEditor';
 import { api } from '../api';
 import { useAuth } from '../hooks/useAuth';
@@ -59,6 +60,8 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
   const [showEditModal, setShowEditModal] = useState(false);
   // 管理者の「日程変更（リスケ）」画面と、変更履歴の開閉
   const [showReschedule, setShowReschedule] = useState(false);
+  const [showRestore, setShowRestore] = useState(false);
+  const [showCancelHistory, setShowCancelHistory] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
 
   useEffect(() => {
@@ -627,7 +630,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
           <div style={{ background:'var(--glass-bg)',backdropFilter:'var(--glass-blur)',WebkitBackdropFilter:'var(--glass-blur)',border:'1px solid var(--glass-border)',borderRadius:20,padding:24,width:'100%',maxWidth:380 }}>
             <div style={{ fontWeight:700,fontSize:'1.1rem',marginBottom:8,color:'var(--danger)' }}>⚠️ キャンセル確認</div>
             <div style={{ fontSize:'0.82rem',color:'var(--text-sub)',marginBottom:16,lineHeight:1.6 }}>
-              キャンセルすると元に戻せません。<br />再スケジュールが必要な場合は新規案件として再申請してください。
+              キャンセルすると候補日は削除されます。<br />{isAdmin ? 'キャンセル後も、管理者は「キャンセルを取り消す」で元に戻せます。' : 'キャンセル後に再開が必要な場合は、管理者に取り消しを依頼してください。'}
             </div>
             <div className="form-group">
               <label>キャンセル理由 *</label>
@@ -768,7 +771,46 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
         <div style={{ padding:'12px 14px',borderRadius:10,marginBottom:16,background:'rgba(239,68,68,0.1)',border:'1px solid rgba(239,68,68,0.3)' }}>
           <div style={{ fontSize:'0.72rem',color:'var(--danger)',marginBottom:4 }}>キャンセル済み</div>
           <div style={{ fontSize:'0.88rem' }}>理由：{project.cancel_reason || '—'}</div>
-          <div style={{ fontSize:'0.75rem',color:'var(--text-sub)',marginTop:6 }}>再スケジュールが必要な場合は新規案件として再申請してください</div>
+          {isAdmin ? (
+            <button type="button" className="btn btn-ghost btn-sm" style={{ marginTop:10 }} onClick={() => setShowRestore(true)}>
+              ↩️ キャンセルを取り消す
+            </button>
+          ) : (
+            <div style={{ fontSize:'0.75rem',color:'var(--text-sub)',marginTop:6 }}>再開が必要な場合は管理者にご連絡ください</div>
+          )}
+        </div>
+      )}
+      {showRestore && (
+        <RestoreModal
+          project={project}
+          onClose={() => setShowRestore(false)}
+          onSaved={(updated) => {
+            if (updated) setProject(p => ({ ...p, ...updated }));
+            setShowRestore(false);
+            loadMessages();   // チャット欄に記録された取り消し内容を表示
+            onRefresh();
+          }}
+          addToast={addToast}
+        />
+      )}
+      {/* キャンセル・取り消しの履歴（取り消しが1回以上あった案件のみ表示） */}
+      {(project.cancel_history || []).some(h => h.type === 'restore') && (
+        <div className="card" style={{ marginBottom: 16, padding: '10px 12px' }}>
+          <button type="button" onClick={() => setShowCancelHistory(v => !v)}
+            style={{ background:'none',border:'none',padding:0,color:'var(--text)',fontSize:'0.84rem',cursor:'pointer',width:'100%',textAlign:'left' }}>
+            ↩️ キャンセル・取り消しの履歴：{project.cancel_history.length}件 {showCancelHistory ? '▲' : '▼'}
+          </button>
+          {showCancelHistory && (
+            <div style={{ marginTop: 8 }}>
+              {[...project.cancel_history].reverse().map((h, i) => (
+                <div key={i} style={{ fontSize:'0.78rem',lineHeight:1.6,padding:'6px 0',borderTop: i ? '1px solid var(--glass-border)' : 'none' }}>
+                  <div style={{ color:'var(--text-sub)' }}>{formatDateTime(h.at)}　{h.by}</div>
+                  <div><b>{h.type === 'restore' ? `キャンセル取り消し（→ ${h.to === 'confirmed' ? '日程確定' : '候補日待ち'}）` : 'キャンセル'}</b></div>
+                  <div>理由：{h.reason || '—'}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

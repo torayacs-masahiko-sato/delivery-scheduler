@@ -81,6 +81,7 @@ export const api = {
   updateConfirmedCsMembers: (id, cs_members) => req('PUT', `/projects/${id}/cs-members`, { cs_members }),
   // 確定済み案件の日程変更（リスケ・管理者）。{ date, time, cs_members, reason, notify }
   reschedule: (id, data) => req('POST', `/projects/${id}/reschedule`, data),
+  restoreProject: (id, data) => req('POST', `/projects/${id}/restore`, data),
   cancelProject: (id, data) => req('POST', `/projects/${id}/cancel`, data),
   sendReminder: (id, requesterLoginId) => req('POST', `/projects/${id}/remind`, { requester_login_id: requesterLoginId }),
   sendConfirmReminder: (id) => req('POST', `/projects/${id}/remind-confirm`),
