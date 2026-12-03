@@ -86,9 +86,16 @@ export default function CalendarPage({ onNavigate }) {
   const byDate = {};
   visibleProjects.forEach(p => {
     if (p.confirmed_date && p.status === 'confirmed') {
-      const k = p.confirmed_date.split(' ')[0];
-      if (!byDate[k]) byDate[k] = [];
-      byDate[k].push({ ...p, _type: 'confirmed' });
+      const start = p.confirmed_date.split(' ')[0];
+      const dates = expandDateRange(start, p.confirmed_date_to);
+      dates.forEach((k, idx) => {
+        if (!byDate[k]) byDate[k] = [];
+        byDate[k].push({
+          ...p, _type: 'confirmed', _isPeriod: dates.length > 1,
+          _period: { from: start, to: p.confirmed_date_to },
+          _isPeriodStart: idx === 0, _isPeriodEnd: idx === dates.length - 1,
+        });
+      });
     }
     if (p.status !== 'cancelled') {
       (p.candidates || []).forEach(c => {
@@ -177,9 +184,11 @@ export default function CalendarPage({ onNavigate }) {
           const isToday = k === today;
           const isSelected = k === selected;
           // 期間候補日の中日かどうか（開始でも終了でもない）
-          const hasPeriodMiddle = entries?.some(e => e._isPeriod && !e._isPeriodStart && !e._isPeriodEnd);
-          const hasPeriodStart = entries?.some(e => e._isPeriodStart && e._isPeriod);
-          const hasPeriodEnd = entries?.some(e => e._isPeriodEnd && e._isPeriod);
+          // 背景の色付けは「期間候補日」だけ（期間で確定した案件は、期間中の各日に緑の点で表示）
+          const isCandPeriod = (e) => e._type === 'candidate' && e._isPeriod;
+          const hasPeriodMiddle = entries?.some(e => isCandPeriod(e) && !e._isPeriodStart && !e._isPeriodEnd);
+          const hasPeriodStart = entries?.some(e => isCandPeriod(e) && e._isPeriodStart);
+          const hasPeriodEnd = entries?.some(e => isCandPeriod(e) && e._isPeriodEnd);
 
           return (
             <div key={i} onClick={() => d && setSelected(k === selected ? null : k)}
@@ -245,6 +254,12 @@ export default function CalendarPage({ onNavigate }) {
                     <span>👤 {p.sales_rep}</span>
                     <span>{DELIVERY_LABELS[p.delivery_method] || ''}</span>
                     {p._type === 'candidate' && p._time && <span>🕐 {p._time}</span>}
+                    {p._type === 'confirmed' && p._isPeriod && (
+                      <span style={{ color: 'var(--success)' }}>
+                        📅 期間 {p._period.from}〜{p._period.to}
+                        {p._isPeriodStart ? '（開始）' : p._isPeriodEnd ? '（終了）' : '（期間中）'}
+                      </span>
+                    )}
                     {p._type === 'candidate' && p._isPeriod && (
                       <span style={{ color: 'var(--warning)' }}>
                         📅 期間 {p._candidate?.candidate_date}〜{p._candidate?.candidate_date_to}

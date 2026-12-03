@@ -2,10 +2,11 @@ import { useState, useEffect, useRef } from 'react';
 import ProjectEditModal from '../components/ProjectEditModal';
 import RescheduleModal from '../components/RescheduleModal';
 import RestoreModal from '../components/RestoreModal';
+import AutoCancelInfo from '../components/AutoCancelInfo';
 import { UrlListEditor, UrlListView, validateUrlRows, cleanUrlRows } from '../components/UrlListEditor';
 import { api } from '../api';
 import { useAuth } from '../hooks/useAuth';
-import { StatusBadge, formatDate, formatDateTime, STATUS_MAP } from '../components/StatusBadge';
+import { StatusBadge, formatDate, formatDateTime, formatDateRange, STATUS_MAP } from '../components/StatusBadge';
 import StaffPicker from '../components/StaffPicker';
 
 import { DELIVERY_LABELS, MAX_CS_PER_CANDIDATE } from '../constants';
@@ -104,6 +105,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
     try {
       const updated = await api.confirmSchedule(projectId, {
         confirmed_date: candidate.candidate_date,
+        confirmed_date_to: candidate.candidate_date_to || '',   // 期間の候補日なら終了日も確定日に引き継ぐ
         confirmed_time: candidate.candidate_time,
         cs_members: candidate.cs_members || [],   // ★ その候補日固有のCS担当者のみを引き継ぐ
         sales_rep: candidate.sales_rep || project.sales_rep,
@@ -132,6 +134,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
     try {
       const updated = await api.confirmSchedule(projectId, {
         confirmed_date: confirmTarget.candidate_date,
+        confirmed_date_to: confirmTarget.candidate_date_to || '',   // 期間の候補日なら終了日も確定日に引き継ぐ
         confirmed_time: confirmTarget.candidate_time,
         cs_members: selectedCs,
         sales_rep: confirmTarget.sales_rep || project.sales_rep,
@@ -683,7 +686,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
           <span style={{ fontSize:'1.2rem' }}>✅</span>
           <div style={{ flex:1 }}>
             <div style={{ fontSize:'0.72rem',color:'var(--success)',marginBottom:2 }}>確定日</div>
-            <div className="date-text">{formatDateTime(project.confirmed_date)}</div>
+            <div className="date-text">{formatDateRange(project.confirmed_date, project.confirmed_date_to)}</div>
             {(project.cs_members||[]).length > 0 && (
               <div style={{ fontSize:'0.75rem',color:'var(--success)',marginTop:2 }}>CS担当：{project.cs_members.join('、')}</div>
             )}
@@ -738,7 +741,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
                   <div style={{ color:'var(--text-sub)' }}>
                     {new Date(h.at).toLocaleString('ja-JP', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' })}　{h.by || '管理者'} が変更
                   </div>
-                  <div>日時：{formatDateTime(h.old_date)} → <b>{formatDateTime(h.new_date)}</b></div>
+                  <div>日時：{formatDateRange(h.old_date, h.old_date_to)} → <b>{formatDateRange(h.new_date, h.new_date_to)}</b></div>
                   {(h.old_cs || []).join() !== (h.new_cs || []).join() && (
                     <div>CS担当：{(h.old_cs || []).join('、') || 'なし'} → <b>{(h.new_cs || []).join('、')}</b></div>
                   )}
@@ -857,7 +860,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
         {project.confirmed_date && (
           <div className="meta-item" style={{ gridColumn:'1/-1' }}>
             <div className="meta-label">確定日時</div>
-            <div className="meta-value">{formatDateTime(project.confirmed_date)}</div>
+            <div className="meta-value">{formatDateRange(project.confirmed_date, project.confirmed_date_to)}</div>
           </div>
         )}
         <div className="meta-item" style={{ gridColumn:'1/-1' }}>
@@ -887,6 +890,11 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
       {/* 候補日セクション */}
       {!isCancelled && (
         <div className="card">
+          {/* 仮スケ設定済み：自動キャンセル予定日（確定期限）と、管理者の延長ボタン */}
+          {isScheduled && (
+            <AutoCancelInfo project={project} isAdmin={isAdmin} addToast={addToast}
+              onUpdated={(updated) => { setProject(p => ({ ...p, ...updated })); loadMessages(); onRefresh(); }} />
+          )}
           <div style={{ display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12 }}>
             <div className="section-title" style={{ marginBottom:0 }}>{isConfirmed ? '確定スケジュール' : '候補日'}</div>
             <div style={{ display:'flex', gap:6, flexWrap:'wrap', justifyContent:'flex-end' }}>
@@ -1043,7 +1051,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
           {/* 確定済み表示 */}
           {isConfirmed && project.confirmed_date && (
             <div style={{ padding:'12px 14px',borderRadius:8,background:'rgba(16,185,129,0.08)',border:'1px solid rgba(16,185,129,0.25)' }}>
-              <div style={{ fontSize:'1rem',fontWeight:600,color:'var(--success)' }}>{formatDateTime(project.confirmed_date)}</div>
+              <div style={{ fontSize:'1rem',fontWeight:600,color:'var(--success)' }}>{formatDateRange(project.confirmed_date, project.confirmed_date_to)}</div>
             </div>
           )}
 

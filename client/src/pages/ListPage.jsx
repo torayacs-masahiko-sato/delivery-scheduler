@@ -7,6 +7,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { api } from '../api';
 import { StatusBadge, STATUS_MAP } from '../components/StatusBadge';
 import { DELIVERY_LABELS } from '../constants';
+import { fmtYmd, urgencyColor, leftText } from '../components/AutoCancelInfo';
 
 const STATUS_ORDER = ['pending', 'scheduled', 'confirmed', 'delivered', 'cancelled'];
 const UNDATED = '日程未定';
@@ -27,17 +28,22 @@ const shortDate = (ymd) => {
   const w = WEEK[new Date(y, m - 1, d).getDay()];
   return `${y}/${m}/${d}(${w})`;
 };
+// 期間の終了日：同じ年なら年を省略（例：2026/12/14(月)〜12/16(水)）
+const rangeEnd = (fromYmd, toYmd) => {
+  const full = shortDate(toYmd);
+  return fromYmd.slice(0, 4) === toYmd.slice(0, 4) ? full.slice(5) : full;
+};
 const monthLabel = (key) => key === UNDATED ? UNDATED : `${key.slice(0, 4)}年${Number(key.slice(5, 7))}月`;
 
 /** 予定日：確定済み・納品済みは確定日、それ以外は最も早い候補日（候補日がなければ未定） */
 function plannedOf(p) {
   if (['confirmed', 'delivered'].includes(p.status) && p.confirmed_date) {
-    return { ymd: ymdOf(p.confirmed_date), time: timeOf(p.confirmed_date), extra: 0, confirmed: true };
+    return { ymd: ymdOf(p.confirmed_date), toYmd: p.confirmed_date_to || '', time: timeOf(p.confirmed_date), extra: 0, confirmed: true };
   }
   const cands = (p.candidates || []).filter(c => c.candidate_date).slice()
     .sort((a, b) => `${a.candidate_date} ${a.candidate_time || ''}`.localeCompare(`${b.candidate_date} ${b.candidate_time || ''}`));
   if (!cands.length) return { ymd: '', time: '', extra: 0, confirmed: false };
-  return { ymd: cands[0].candidate_date, time: cands[0].candidate_time || '', extra: cands.length - 1, confirmed: false };
+  return { ymd: cands[0].candidate_date, toYmd: cands[0].candidate_date_to || '', time: cands[0].candidate_time || '', extra: cands.length - 1, confirmed: false };
 }
 /** CS担当：確定後は案件のCS担当、確定前は候補日に割り当てたCS部員をまとめたもの */
 function csOf(p) {
@@ -63,12 +69,15 @@ function toRow(p) {
     deliveryPlain: p.delivery_method === 'onsite' ? '現地訪問' : p.delivery_method === 'remote' ? 'リモート' : '',
     plannedYmd: planned.ymd,
     plannedText: planned.ymd
-      ? `${shortDate(planned.ymd)}${planned.time ? ' ' + planned.time : ''}${planned.confirmed ? '' : '（候補）'}${planned.extra ? ` 他${planned.extra}件` : ''}${(p.reschedule_history || []).length ? `（リスケ${p.reschedule_history.length}回）` : ''}`
+      ? `${shortDate(planned.ymd)}${planned.toYmd && planned.toYmd > planned.ymd ? `〜${rangeEnd(planned.ymd, planned.toYmd)}` : ''}${planned.time ? ' ' + planned.time : ''}${planned.confirmed ? '' : '（候補）'}${planned.extra ? ` 他${planned.extra}件` : ''}${(p.reschedule_history || []).length ? `（リスケ${p.reschedule_history.length}回）` : ''}`
       : '',
     plannedSort: planned.ymd ? `${planned.ymd} ${planned.time}` : '9999',
     cs: csOf(p),
     // 候補日の件数/希望日数は、候補日待ち・仮スケ設定済みのときだけ意味がある（確定すると候補日は整理されるため）
     days: ['pending', 'scheduled'].includes(p.status) ? `${(p.candidates || []).length}/${p.candidate_days || 1}` : '—',
+    // 自動キャンセル予定日（仮スケ設定済みのみ）
+    acYmd: p.status === 'scheduled' && p.auto_cancel?.enabled ? p.auto_cancel.deadline : '',
+    acLeft: p.auto_cancel?.business_days_left,
     memo: p.memo || '',
     urls,
     createdYmd: jstYmd(p.created_at),
@@ -89,6 +98,7 @@ const COLUMNS = [
   { key: 'planned', label: '予定日時', sort: r => r.plannedSort, csv: r => r.plannedText },
   { key: 'cs', label: 'CS担当', sort: r => r.cs.join('、'), csv: r => r.cs.join('、') },
   { key: 'days', label: '候補日/希望', sort: r => r.days, csv: r => r.days },
+  { key: 'autoCancel', label: '自動キャンセル予定', sort: r => r.acYmd || '9999', csv: r => r.acYmd },
   { key: 'memo', label: '備考', sort: r => r.memo, csv: r => r.memo },
   { key: 'urls', label: '関連URL', sort: r => r.urls.length, csv: r => r.urls.map(u => (u.label ? `${u.label}：` : '') + u.url).join(' / ') },
   { key: 'created', label: '登録日', sort: r => r.createdYmd, csv: r => r.createdYmd },
@@ -320,6 +330,9 @@ export default function ListPage({ onNavigate, addToast }) {
                   <td className={r.plannedText ? '' : 'muted'}>{r.plannedText || '未定'}</td>
                   <td>{r.cs.length ? r.cs.join('、') : <span className="muted">—</span>}</td>
                   <td className="center">{r.days}</td>
+                  <td style={{ whiteSpace: 'nowrap', color: r.acYmd ? urgencyColor(r.acLeft) : undefined }}>
+                    {r.acYmd ? `${fmtYmd(r.acYmd)} ${leftText(r.acLeft)}` : <span className="muted">—</span>}
+                  </td>
                   <td className="memo-cell">{r.memo}</td>
                   <td onClick={e => e.stopPropagation()}>
                     {r.urls.length ? r.urls.map((u, i) => (

@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
 import { api } from '../api';
 import { useAuth } from '../hooks/useAuth';
-import { StatusBadge, formatDate, relativeTime } from '../components/StatusBadge';
+import { StatusBadge, formatDate, formatDateRange, relativeTime } from '../components/StatusBadge';
 import StaffPicker from '../components/StaffPicker';
+import { AutoCancelLine } from '../components/AutoCancelInfo';
 
 const DELIVERY_ICONS = { remote: '🖥', onsite: '🚗' };
 const AREAS = ['東京', '大阪'];
@@ -379,7 +380,7 @@ function ProjectCard({ project, onNavigate, selectMode, selected, onToggleSelect
           <span>✅</span>
           <div>
             <div style={{ fontSize: '0.68rem', color: 'var(--success)', marginBottom: 1 }}>確定日</div>
-            <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--success)' }}>{formatDate(project.confirmed_date)}</div>
+            <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--success)' }}>{formatDateRange(project.confirmed_date, project.confirmed_date_to, false)}</div>
           </div>
         </div>
       )}
@@ -398,6 +399,7 @@ function ProjectCard({ project, onNavigate, selectMode, selected, onToggleSelect
               </div>
             ))}
           </div>
+          {project.status === 'scheduled' && <AutoCancelLine ac={project.auto_cancel} style={{ marginTop: 6 }} />}
         </div>
       )}
 

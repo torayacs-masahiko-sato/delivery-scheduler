@@ -2,7 +2,7 @@
 // 入力（戻し先・理由・通知）→ 確認 → 実行 の2段階。実行すると履歴と案件のメッセージ欄に記録される。
 import { useState } from 'react';
 import { api } from '../api';
-import { formatDateTime } from './StatusBadge';
+import { formatDateRange } from './StatusBadge';
 
 const overlay = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, overflowY: 'auto' };
 const panel = { background: 'var(--glass-bg)', backdropFilter: 'var(--glass-blur)', WebkitBackdropFilter: 'var(--glass-blur)', border: '1px solid var(--glass-border)', borderRadius: 20, padding: 24, width: '100%', maxWidth: 440, maxHeight: '92vh', overflowY: 'auto' };
@@ -65,7 +65,7 @@ export default function RestoreModal({ project, onClose, onSaved, addToast }) {
           {to === 'confirmed' ? (
             <div className="card" style={{ marginBottom: 8, padding: '10px 12px' }}>
               <div style={{ fontSize: '0.72rem', color: 'var(--text-sub)', marginBottom: 4 }}>確定日時・CS担当（キャンセル前のまま）</div>
-              <div style={{ fontSize: '0.92rem', fontWeight: 600 }}>{formatDateTime(project.confirmed_date)}</div>
+              <div style={{ fontSize: '0.92rem', fontWeight: 600 }}>{formatDateRange(project.confirmed_date, project.confirmed_date_to)}</div>
               <div style={{ fontSize: '0.84rem' }}>CS担当：{cs.join('、') || 'なし'}</div>
             </div>
           ) : (
@@ -105,7 +105,7 @@ export default function RestoreModal({ project, onClose, onSaved, addToast }) {
           <label>戻し先 *</label>
           <Option value="confirmed" title="日程確定に戻す"
             desc={canRestoreConfirmed
-              ? `キャンセル前の確定日時（${formatDateTime(project.confirmed_date)}）・CS担当のまま再開します`
+              ? `キャンセル前の確定日時（${formatDateRange(project.confirmed_date, project.confirmed_date_to)}）・CS担当のまま再開します`
               : '日程確定前にキャンセルされた案件のため選べません'}
             disabled={!canRestoreConfirmed} />
           <Option value="pending" title="候補日待ちに戻す" desc="候補日の登録からやり直します" />

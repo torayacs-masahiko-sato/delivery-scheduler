@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api';
 import StaffPicker from './StaffPicker';
-import { formatDateTime } from './StatusBadge';
+import { formatDateRange } from './StatusBadge';
 import { MAX_CS_PER_CANDIDATE } from '../constants';
 
 function splitConfirmed(value) {
@@ -21,6 +21,7 @@ export default function RescheduleModal({ project, projectArea, csMembers, onClo
   const initial = splitConfirmed(project.confirmed_date);
   const [date, setDate] = useState(initial.date);
   const [time, setTime] = useState(initial.time);
+  const [dateTo, setDateTo] = useState(project.confirmed_date_to || '');   // 期間の場合の終了日（任意）
   const [cs, setCs] = useState(project.cs_members || []);
   const [reason, setReason] = useState('');
   const [notify, setNotify] = useState(true);
@@ -30,8 +31,10 @@ export default function RescheduleModal({ project, projectArea, csMembers, onClo
   const [saving, setSaving] = useState(false);
 
   const oldText = project.confirmed_date || '';
+  const oldTo = project.confirmed_date_to || '';
   const newText = time ? `${date} ${time}` : date;
-  const dateChanged = newText !== oldText;
+  const newTo = dateTo && dateTo > date ? dateTo : '';   // 開始日と同じ・空なら「期間なし」
+  const dateChanged = newText !== oldText || newTo !== oldTo;
   const oldCs = project.cs_members || [];
   const csChanged = !(oldCs.length === cs.length && oldCs.every(n => cs.includes(n)));
 
@@ -43,10 +46,11 @@ export default function RescheduleModal({ project, projectArea, csMembers, onClo
       .then(r => { if (!cancelled) setConflict(r); })
       .catch(() => { if (!cancelled) setConflict(null); });
     return () => { cancelled = true; };
-  }, [date, time]);
+  }, [date, time, dateTo]);
 
   const validate = () => {
     if (!date) return '変更後の日付を入力してください';
+    if (dateTo && dateTo < date) return '終了日は開始日以降の日付にしてください';
     if (!cs.length) return 'CS担当者を1名以上選択してください';
     if (cs.length > MAX_CS_PER_CANDIDATE) return `CS担当者は最大${MAX_CS_PER_CANDIDATE}名までです`;
     if (!dateChanged && !csChanged) return '日時もCS担当も変更されていません';
@@ -63,7 +67,7 @@ export default function RescheduleModal({ project, projectArea, csMembers, onClo
     if (saving) return;
     setSaving(true);
     try {
-      const updated = await api.reschedule(project.id, { date, time, cs_members: cs, reason: reason.trim(), notify });
+      const updated = await api.reschedule(project.id, { date, date_to: newTo, time, cs_members: cs, reason: reason.trim(), notify });
       addToast(notify ? '日程を変更し、関係者に通知しました' : '日程を変更しました');
       onSaved(updated);
     } catch (err) {
@@ -85,7 +89,7 @@ export default function RescheduleModal({ project, projectArea, csMembers, onClo
         <div style={panel}>
           <div style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: 4 }}>日程変更の確認</div>
           <div style={{ fontSize: '0.78rem', color: 'var(--text-sub)', marginBottom: 12 }}>{project.case_id} ／ {project.client_name}</div>
-          <Row label="日時" before={formatDateTime(oldText)} after={formatDateTime(newText)} changed={dateChanged} />
+          <Row label="日時" before={formatDateRange(oldText, oldTo)} after={formatDateRange(newText, newTo)} changed={dateChanged} />
           <Row label="CS担当" before={oldCs.join('、') || 'なし'} after={cs.join('、')} changed={csChanged} />
           <div className="card" style={{ marginBottom: 8, padding: '10px 12px' }}>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-sub)', marginBottom: 4 }}>変更理由</div>
@@ -111,7 +115,7 @@ export default function RescheduleModal({ project, projectArea, csMembers, onClo
       <div style={panel}>
         <div style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: 4 }}>📅 日程変更（リスケ）</div>
         <div style={{ fontSize: '0.78rem', color: 'var(--text-sub)', marginBottom: 14, lineHeight: 1.6 }}>
-          現在の確定日時：<b>{formatDateTime(oldText)}</b><br />
+          現在の確定日時：<b>{formatDateRange(oldText, oldTo)}</b><br />
           現在のCS担当：{oldCs.join('、') || 'なし'}
         </div>
 
@@ -121,6 +125,14 @@ export default function RescheduleModal({ project, projectArea, csMembers, onClo
             <input type="date" value={date} onChange={e => setDate(e.target.value)} style={{ flex: 3 }} aria-label="変更後の日付" />
             <input type="time" value={time} onChange={e => setTime(e.target.value)} style={{ flex: 2 }} aria-label="変更後の時刻" />
           </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+            <span style={{ fontSize: '0.78rem', color: 'var(--text-sub)', whiteSpace: 'nowrap' }}>〜 終了日</span>
+            <input type="date" value={dateTo} min={date || undefined} onChange={e => setDateTo(e.target.value)} style={{ flex: 1 }} aria-label="変更後の終了日" />
+            {dateTo && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDateTo('')} style={{ whiteSpace: 'nowrap' }}>期間なし</button>
+            )}
+          </div>
+          <div style={{ fontSize: '0.72rem', color: 'var(--text-sub)', marginTop: 4 }}>※ 複数日にわたる場合のみ終了日を入力（1日だけなら空欄）</div>
           {conflict?.blocked && (
             <div style={{ fontSize: '0.78rem', color: 'var(--danger)', marginTop: 6 }}>
               ⛔ この日時は予定不可日です{conflict.blockedInfo?.reason ? `（${conflict.blockedInfo.reason}）` : ''}
