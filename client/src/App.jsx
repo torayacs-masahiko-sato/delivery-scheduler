@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { ThemeProvider, useTheme } from './hooks/useTheme';
 import { useToast, ToastContainer } from './hooks/useToast';
@@ -9,31 +9,51 @@ import DetailPage from './pages/DetailPage';
 import CalendarPage from './pages/CalendarPage';
 import AdminUsersPage from './pages/AdminUsersPage';
 import ListPage from './pages/ListPage';
+import AssignmentPage from './pages/AssignmentPage';
 import SecurityModal from './components/SecurityModal';
 
-const IconHome     = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}><path d="M3 9.5L12 3l9 6.5V20a1 1 0 01-1 1H4a1 1 0 01-1-1V9.5z"/><path d="M9 21V12h6v9"/></svg>;
-const IconPlus     = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>;
-const IconCalendar = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/></svg>;
-const IconList     = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="14" x2="21" y2="14"/><line x1="9" y1="9" x2="9" y2="20"/></svg>;
-const IconUsers    = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}><circle cx="9" cy="7" r="4"/><path d="M3 21v-2a4 4 0 014-4h4a4 4 0 014 4v2"/><path d="M16 3.13a4 4 0 010 7.75"/><path d="M21 21v-2a4 4 0 00-3-3.87"/></svg>;
-const IconSun      = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} style={{ width: 18, height: 18 }}><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>;
-const IconMoon     = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} style={{ width: 18, height: 18 }}><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>;
+import Icon from './components/Icon';
 
-// ── ライト／ダークモード切り替えボタン ─────────────────────
-function ThemeToggle() {
+// ── 右上のアカウントメニュー ─────────────────────────────
+// 下のメニューを5つに収めるため、使用頻度の低い「メンバー」「テーマ切替」「セキュリティ設定」「ログアウト」をここにまとめる
+function AccountMenu({ user, onMembers, onSecurity, onLogout, membersActive }) {
   const { theme, toggleTheme } = useTheme();
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = e => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const onKey = e => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [open]);
   const isLight = theme === 'light';
+  const roleLabel = { admin: '管理者', sales: '営業', cs: 'CS部員' }[user.role] || '';
+  const pick = fn => () => { setOpen(false); fn(); };
   return (
-    <button
-      type="button"
-      className="btn btn-ghost btn-sm"
-      onClick={toggleTheme}
-      aria-label={isLight ? 'ダークモードに切り替え' : 'ライトモードに切り替え'}
-      title={isLight ? 'ダークモードに切り替え' : 'ライトモードに切り替え'}
-      style={{ padding: '4px 8px', display: 'flex', alignItems: 'center' }}
-    >
-      {isLight ? <IconMoon /> : <IconSun />}
-    </button>
+    <div className="acct" ref={ref}>
+      <button type="button" className={`acct-btn${membersActive ? ' active' : ''}`} onClick={() => setOpen(o => !o)}
+        aria-haspopup="menu" aria-expanded={open} aria-label={`${user.name}さんのメニュー`}>
+        {(user.name || '?').slice(0, 1)}
+      </button>
+      {open && (
+        <div className="acct-menu" role="menu">
+          <div className="acct-head">
+            <div className="acct-name">{user.name}</div>
+            <div className="acct-role">{roleLabel}{user.area ? `・${user.area}` : ''}</div>
+          </div>
+          {user.role === 'admin' && (
+            <button type="button" role="menuitem" className="acct-item" onClick={pick(onMembers)}><Icon name="users" />メンバー管理</button>
+          )}
+          <button type="button" role="menuitem" className="acct-item" onClick={pick(toggleTheme)}>
+            <Icon name={isLight ? 'moon' : 'sun'} />{isLight ? 'ダークモードにする' : 'ライトモードにする'}
+          </button>
+          <button type="button" role="menuitem" className="acct-item" onClick={pick(onSecurity)}><Icon name="lock" />セキュリティ設定</button>
+          <button type="button" role="menuitem" className="acct-item danger" onClick={pick(onLogout)}><Icon name="logout" />ログアウト</button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -50,7 +70,7 @@ function SplashScreen() {
       alignItems: 'center', justifyContent: 'center', gap: 24,
       background: 'var(--navy, #0f1623)',
     }}>
-      <div style={{ fontSize: '3rem' }}>📦</div>
+      <div style={{ color: '#60a5fa' }}><Icon name="box" size={52} strokeWidth={1.6} /></div>
       <div style={{ fontWeight: 700, fontSize: '1.25rem', color: '#fff', letterSpacing: '0.02em' }}>
         納品スケジューラー
       </div>
@@ -62,7 +82,7 @@ function SplashScreen() {
         animation: 'spin 0.9s linear infinite',
       }} />
       <div style={{ fontSize: '0.88rem', color: 'rgba(255,255,255,0.5)' }}>
-        🚀 起動準備中{dots}
+        起動準備中{dots}
       </div>
       <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
     </div>
@@ -144,36 +164,39 @@ function AppInner() {
   };
   const refresh = () => setRefreshKey(k => k + 1);
 
-  const NAV_SALES = [
-    { key: 'dashboard', label: 'ホーム',     Icon: IconHome },
-    { key: 'new',       label: '案件登録',   Icon: IconPlus },
-    { key: 'calendar',  label: 'カレンダー', Icon: IconCalendar },
-  ];
-  const NAV_ADMIN = [
-    { key: 'dashboard', label: 'ホーム',     Icon: IconHome },
-    { key: 'new',       label: '案件登録',   Icon: IconPlus },
-    { key: 'list',      label: '案件一覧',   Icon: IconList },
-    { key: 'calendar',  label: 'カレンダー', Icon: IconCalendar },
-    { key: 'users',     label: 'メンバー',   Icon: IconUsers },
-  ];
-  const NAV = user.role === 'admin' ? NAV_ADMIN : NAV_SALES;
+  // メニュー：スマホは下に最大5つ（真ん中が「＋登録」）、PCは上部のタブ。「メンバー」は右上のメニューへ移動
+  const NAV_BY_ROLE = {
+    admin: [['dashboard', 'ホーム', 'home'], ['list', '一覧', 'list'], ['new', '登録', 'plus'], ['calendar', 'カレンダー', 'calendar'], ['assign', '担当表', 'grid']],
+    cs:    [['dashboard', 'ホーム', 'home'], ['calendar', 'カレンダー', 'calendar'], ['new', '登録', 'plus'], ['assign', '担当表', 'grid']],
+    sales: [['dashboard', 'ホーム', 'home'], ['new', '登録', 'plus'], ['calendar', 'カレンダー', 'calendar']],
+  };
+  const NAV = (NAV_BY_ROLE[user.role] || NAV_BY_ROLE.sales).map(([key, label, icon]) => ({ key, label, icon }));
+  // 月間アサイン表は管理者・CS部員のみ（営業は自分の案件しか取得できず、表が不完全になるため）
+  const canAssign = user.role === 'admin' || user.role === 'cs';
+  const isActive = key => page === key || (page === 'detail' && key === returnTo);
+  const doLogout = () => { logout(); setPage('dashboard'); };
 
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div className="topbar-logo"><span className="dot" />納品スケジューラー</div>
+        <button type="button" className="topbar-logo" onClick={() => setPage('dashboard')} aria-label="ホームへ">
+          <span className="dot" />納品スケジューラー
+        </button>
+        <nav className="top-tabs" aria-label="メインメニュー">
+          {NAV.filter(n => n.key !== 'new').map(n => (
+            <button key={n.key} type="button" className={`top-tab${isActive(n.key) ? ' active' : ''}`}
+              aria-current={isActive(n.key) ? 'page' : undefined} onClick={() => setPage(n.key)}>{n.label === '一覧' ? '案件一覧' : n.label}</button>
+          ))}
+        </nav>
         <div className="topbar-right">
-          <ThemeToggle />
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowSecurity(true)} aria-label="セキュリティ設定" title="セキュリティ設定（多要素認証）" style={{ padding: '4px 8px' }}>🔐</button>
-          <span className="topbar-user" style={{ fontSize: '0.82rem' }}>{user.name}</span>
-          <button className="btn btn-ghost btn-sm" onClick={() => { logout(); setPage('dashboard'); }} style={{ padding: '4px 10px', whiteSpace: 'nowrap' }}>
-            ログアウト
-          </button>
+          <button type="button" className="btn btn-primary btn-sm top-new" onClick={() => setPage('new')}><Icon name="plus" size={16} strokeWidth={2.4} />案件を登録</button>
+          <AccountMenu user={user} membersActive={page === 'users'}
+            onMembers={() => setPage('users')} onSecurity={() => setShowSecurity(true)} onLogout={doLogout} />
         </div>
       </header>
 
       {/* 案件一覧は表を広く見せるため、PCでは画面幅いっぱいに表示 */}
-      <main className={`main-content${page === 'list' ? ' main-wide' : ''}`} key={page === 'detail' ? detailId : page + refreshKey}>
+      <main className={`main-content${page === 'list' || page === 'assign' ? ' main-wide' : ''}`} key={page === 'detail' ? detailId : page + refreshKey}>
         {page === 'dashboard' && <DashboardPage onNavigate={navigate} key={refreshKey} />}
         {page === 'new' && <NewProjectPage addToast={addToast} onSaved={() => { refresh(); setPage('dashboard'); }} />}
         {page === 'calendar' && <CalendarPage onNavigate={navigate} key={refreshKey} />}
@@ -182,14 +205,18 @@ function AppInner() {
         )}
         {page === 'users' && user.role === 'admin' && <AdminUsersPage addToast={addToast} />}
         {page === 'list' && user.role === 'admin' && <ListPage onNavigate={navigate} addToast={addToast} />}
+        {page === 'assign' && canAssign && <AssignmentPage onNavigate={navigate} />}
       </main>
 
-      <nav className="bottom-nav">
-        {NAV.map(({ key, label, Icon }) => (
-          <button key={key}
-            className={`nav-item ${page === key || (page === 'detail' && key === returnTo) ? 'active' : ''}`}
-            onClick={() => setPage(key)}>
-            <Icon />{label}
+      <nav className={`bottom-nav${page === 'detail' ? ' on-detail' : ''}`} aria-label="メインメニュー" style={{ gridTemplateColumns: `repeat(${NAV.length}, minmax(0, 1fr))` }}>
+        {NAV.map(n => n.key === 'new' ? (
+          <button key={n.key} type="button" className={`nav-fab${page === 'new' ? ' active' : ''}`} onClick={() => setPage('new')} aria-label="案件を登録">
+            <Icon name="plus" size={24} strokeWidth={2.4} />
+          </button>
+        ) : (
+          <button key={n.key} type="button" className={`nav-item${isActive(n.key) ? ' active' : ''}`}
+            aria-current={isActive(n.key) ? 'page' : undefined} onClick={() => setPage(n.key)}>
+            <Icon name={n.icon} size={21} />{n.label}
           </button>
         ))}
       </nav>

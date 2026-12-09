@@ -95,7 +95,7 @@ export function UrlListView({ rows, emptyText = '未登録' }) {
           </div>
           <a href={r.url} target="_blank" rel="noopener noreferrer"
             style={{ color: 'var(--accent-lt)', wordBreak: 'break-all', fontSize: '0.88rem' }}>
-            🔗 {r.url}
+            {r.url}
           </a>
         </div>
       ))}

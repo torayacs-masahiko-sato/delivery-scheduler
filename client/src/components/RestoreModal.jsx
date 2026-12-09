@@ -5,7 +5,7 @@ import { api } from '../api';
 import { formatDateRange } from './StatusBadge';
 
 const overlay = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, overflowY: 'auto' };
-const panel = { background: 'var(--glass-bg)', backdropFilter: 'var(--glass-blur)', WebkitBackdropFilter: 'var(--glass-blur)', border: '1px solid var(--glass-border)', borderRadius: 20, padding: 24, width: '100%', maxWidth: 440, maxHeight: '92vh', overflowY: 'auto' };
+const panel = { background: 'var(--navy-mid)', boxShadow: 'var(--shadow)', border: '1px solid var(--glass-border)', borderRadius: 20, padding: 24, width: '100%', maxWidth: 440, maxHeight: '92vh', overflowY: 'auto' };
 const REASON_MAX = 200;
 const REASON_EXAMPLES = ['誤ってキャンセルしたため', 'お客様のご要望で再開', '案件が復活したため'];
 
@@ -96,7 +96,7 @@ export default function RestoreModal({ project, onClose, onSaved, addToast }) {
   return (
     <div style={overlay}>
       <div style={panel}>
-        <div style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: 4 }}>↩️ キャンセルの取り消し</div>
+        <div style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: 4 }}>キャンセルの取り消し</div>
         <div style={{ fontSize: '0.78rem', color: 'var(--text-sub)', marginBottom: 14, lineHeight: 1.6 }}>
           キャンセル理由：{project.cancel_reason || '—'}
         </div>

@@ -27,13 +27,13 @@ export function AutoCancelLine({ ac, style }) {
   if (!ac || !ac.enabled) return null;
   return (
     <div style={{ fontSize: '0.75rem', color: urgencyColor(ac.business_days_left), ...style }}>
-      ⏰ 自動キャンセル予定 {fmtYmd(ac.deadline)}（{leftText(ac.business_days_left)}）
+      自動キャンセル予定 {fmtYmd(ac.deadline)}（{leftText(ac.business_days_left)}）
     </div>
   );
 }
 
 const overlay = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 };
-const panel = { background: 'var(--glass-bg)', backdropFilter: 'var(--glass-blur)', WebkitBackdropFilter: 'var(--glass-blur)', border: '1px solid var(--glass-border)', borderRadius: 20, padding: 24, width: '100%', maxWidth: 420 };
+const panel = { background: 'var(--navy-mid)', boxShadow: 'var(--shadow)', border: '1px solid var(--glass-border)', borderRadius: 20, padding: 24, width: '100%', maxWidth: 420 };
 const EXTEND_DAYS = 10; // サーバーの AUTO_CANCEL_EXTEND_DAYS と同じ値
 
 /** 案件詳細用：期限・カウント開始日・延長履歴と、管理者の延長ボタン */
@@ -64,7 +64,7 @@ export default function AutoCancelInfo({ project, isAdmin, onUpdated, addToast }
     <div style={{ padding: '10px 12px', borderRadius: 10, marginBottom: 12, background: 'rgba(245,158,11,0.07)', border: `1px solid ${ac.business_days_left <= 2 ? 'rgba(239,68,68,0.4)' : 'rgba(245,158,11,0.25)'}` }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
         <div>
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-sub)' }}>⏰ 自動キャンセル予定日（確定期限）</div>
+          <div style={{ fontSize: '0.72rem', color: 'var(--text-sub)' }}>自動キャンセル予定日（確定期限）</div>
           <div style={{ fontSize: '0.95rem', fontWeight: 700, color }}>
             {fmtYmd(ac.deadline)} <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>{leftText(ac.business_days_left)}</span>
           </div>

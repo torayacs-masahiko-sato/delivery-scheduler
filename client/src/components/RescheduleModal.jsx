@@ -13,7 +13,7 @@ function splitConfirmed(value) {
 }
 
 const overlay = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, overflowY: 'auto' };
-const panel = { background: 'var(--glass-bg)', backdropFilter: 'var(--glass-blur)', WebkitBackdropFilter: 'var(--glass-blur)', border: '1px solid var(--glass-border)', borderRadius: 20, padding: 24, width: '100%', maxWidth: 440, maxHeight: '92vh', overflowY: 'auto' };
+const panel = { background: 'var(--navy-mid)', boxShadow: 'var(--shadow)', border: '1px solid var(--glass-border)', borderRadius: 20, padding: 24, width: '100%', maxWidth: 440, maxHeight: '92vh', overflowY: 'auto' };
 const REASON_MAX = 200;
 const REASON_EXAMPLES = ['お客様のご都合', '機器の納期遅延', '天候・交通事情', '担当者の都合'];
 
@@ -113,7 +113,7 @@ export default function RescheduleModal({ project, projectArea, csMembers, onClo
   return (
     <div style={overlay}>
       <div style={panel}>
-        <div style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: 4 }}>📅 日程変更（リスケ）</div>
+        <div style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: 4 }}>日程変更（リスケ）</div>
         <div style={{ fontSize: '0.78rem', color: 'var(--text-sub)', marginBottom: 14, lineHeight: 1.6 }}>
           現在の確定日時：<b>{formatDateRange(oldText, oldTo)}</b><br />
           現在のCS担当：{oldCs.join('、') || 'なし'}
@@ -135,12 +135,12 @@ export default function RescheduleModal({ project, projectArea, csMembers, onClo
           <div style={{ fontSize: '0.72rem', color: 'var(--text-sub)', marginTop: 4 }}>※ 複数日にわたる場合のみ終了日を入力（1日だけなら空欄）</div>
           {conflict?.blocked && (
             <div style={{ fontSize: '0.78rem', color: 'var(--danger)', marginTop: 6 }}>
-              ⛔ この日時は予定不可日です{conflict.blockedInfo?.reason ? `（${conflict.blockedInfo.reason}）` : ''}
+              この日時は予定不可日です{conflict.blockedInfo?.reason ? `（${conflict.blockedInfo.reason}）` : ''}
             </div>
           )}
           {!conflict?.blocked && conflict?.sales_reps?.length > 0 && (
             <div style={{ fontSize: '0.78rem', color: 'var(--warning)', marginTop: 6 }}>
-              ⚠️ この日時は {conflict.sales_reps.join('、')} さんの案件の予定・候補と重なっています（変更は可能）
+              この日時は {conflict.sales_reps.join('、')} さんの案件の予定・候補と重なっています（変更は可能）
             </div>
           )}
         </div>

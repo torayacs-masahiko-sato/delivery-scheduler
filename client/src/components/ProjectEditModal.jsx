@@ -8,7 +8,7 @@ import { PROJECT_TYPES, DELIVERY_LABELS, MEMO_MAX } from '../constants';
 
 
 const overlay = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, overflowY: 'auto' };
-const panel = { background: 'var(--glass-bg)', backdropFilter: 'var(--glass-blur)', WebkitBackdropFilter: 'var(--glass-blur)', border: '1px solid var(--glass-border)', borderRadius: 20, padding: 24, width: '100%', maxWidth: 460, maxHeight: '92vh', overflowY: 'auto' };
+const panel = { background: 'var(--navy-mid)', boxShadow: 'var(--shadow)', border: '1px solid var(--glass-border)', borderRadius: 20, padding: 24, width: '100%', maxWidth: 460, maxHeight: '92vh', overflowY: 'auto' };
 
 export default function ProjectEditModal({ project, onClose, onSaved, addToast }) {
   const isConfirmed = project.status === 'confirmed';
@@ -116,7 +116,7 @@ export default function ProjectEditModal({ project, onClose, onSaved, addToast }
   return (
     <div style={overlay}>
       <div style={panel}>
-        <div style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: 12 }}>✏️ 案件情報を編集</div>
+        <div style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: 12 }}>案件情報を編集</div>
 
         <div className="form-group">
           <label>顧客名 *</label>
@@ -187,7 +187,7 @@ export default function ProjectEditModal({ project, onClose, onSaved, addToast }
 
         {isConfirmed && (
           <div style={{ fontSize: '0.74rem', color: 'var(--text-sub)', borderTop: '1px solid var(--border)', paddingTop: 10, marginBottom: 4 }}>
-            確定日時・CS担当の変更（リスケ）は、確定日の欄の「📅 日程変更（リスケ）」から行えます（変更理由と履歴が残ります）。
+            確定日時・CS担当の変更（リスケ）は、確定日の欄の「日程変更（リスケ）」から行えます（変更理由と履歴が残ります）。
           </div>
         )}
 

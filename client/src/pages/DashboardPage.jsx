@@ -3,16 +3,20 @@ import { api } from '../api';
 import { useAuth } from '../hooks/useAuth';
 import { StatusBadge, formatDate, formatDateRange, relativeTime } from '../components/StatusBadge';
 import StaffPicker from '../components/StaffPicker';
-import { AutoCancelLine } from '../components/AutoCancelInfo';
+import { AutoCancelLine, fmtYmd, leftText } from '../components/AutoCancelInfo';
+import Icon from '../components/Icon';
+import { DELIVERY_LABELS, DELIVERY_ICONS } from '../constants';
+import { buildEntries, UNASSIGNED, todayKey } from '../schedule';
 
-const DELIVERY_ICONS = { remote: '🖥', onsite: '🚗' };
 const AREAS = ['東京', '大阪'];
+const WD = ['日', '月', '火', '水', '木', '金', '土'];
 
+// 状態の切り替え（件数つき）。色は状態ごとに固定：候補日待ち＝黄、仮スケ＝青、確定＝緑、キャンセル＝赤
 const STATUS_FILTERS = [
-  { key: 'pending',   label: '候補日待ち' },
-  { key: 'scheduled', label: '仮スケ設定済' },
-  { key: 'confirmed', label: '確定済み' },
-  { key: 'cancelled', label: 'キャンセル' },
+  { key: 'pending',   label: '候補日待ち', color: 'var(--warning)' },
+  { key: 'scheduled', label: '仮スケ済',   color: 'var(--accent-lt)' },
+  { key: 'confirmed', label: '確定',       color: 'var(--success-lt)' },
+  { key: 'cancelled', label: 'キャンセル', color: 'var(--danger-lt)' },
 ];
 
 // 削除機能を許可するステータス（管理者のみ）
@@ -31,7 +35,6 @@ export default function DashboardPage({ onNavigate }) {
   const [salesUsers, setSalesUsers] = useState([]);
   const [csMembers, setCsMembers] = useState([]);
   const [projects, setProjects] = useState([]);
-  const [stats, setStats] = useState({});
   const [loading, setLoading] = useState(true);
   const [showSalesPicker, setShowSalesPicker] = useState(false);
   const [showCsPicker, setShowCsPicker] = useState(false);
@@ -42,11 +45,10 @@ export default function DashboardPage({ onNavigate }) {
   const [deleting, setDeleting] = useState(false);
 
   const load = () => {
-    const calls = [api.getProjects(), api.getStats()];
+    const calls = [api.getProjects(), Promise.resolve(null)]; // 件数はホーム側で数えるため /stats は使わない
     if (user.role === 'admin') calls.push(api.getUsers(), api.getCsMembers());
     return Promise.all(calls).then(([p, s, u, cs]) => {
       setProjects(p);
-      setStats(s);
       if (u) setSalesUsers(u);
       if (cs) setCsMembers(cs);
     }).finally(() => setLoading(false));
@@ -64,8 +66,8 @@ export default function DashboardPage({ onNavigate }) {
   const areaByName = {};
   salesUsers.forEach(u => { areaByName[u.display_name] = u.area || '東京'; });
 
-  const filtered = projects.filter(p => {
-    if (p.status !== statusFilter) return false;
+  // 状態以外の絞り込み（エリア・営業・CS）。状態ボタンの件数もこの条件で数える
+  const matchScope = p => {
     if (user.role === 'sales') return (p.sales_rep === user.name || p.requested_by === user.name);
 
     // 管理者：CS部員個別指定があれば対象案件を絞り込み（案件レベル・候補日レベルどちらのCS割当も対象）
@@ -81,7 +83,11 @@ export default function DashboardPage({ onNavigate }) {
     // 管理者：エリアフィルター（'all'なら全エリア）
     if (areaFilter === 'all') return true;
     return (areaByName[p.sales_rep] || '東京') === areaFilter;
-  });
+  };
+  const scoped = projects.filter(matchScope);
+  const filtered = scoped.filter(p => p.status === statusFilter);
+  const countOf = key => scoped.filter(p => p.status === key).length;
+  const actions = buildActions(user, scoped, projects);
 
   const visibleSalesUsers = user.role === 'admin' && areaFilter !== 'all'
     ? salesUsers.filter(u => (u.area || '東京') === areaFilter)
@@ -137,133 +143,64 @@ export default function DashboardPage({ onNavigate }) {
 
   return (
     <>
-      <div className="page-title">ダッシュボード</div>
-      <div className="page-sub">{pageSubText}</div>
+      <ActionPanel user={user} actions={actions} scopeText={pageSubText} loading={loading} onNavigate={onNavigate} />
 
+      {/* 管理者専用：エリア・営業・CS部員で絞り込み */}
       {user.role === 'admin' && (
-        <div className="stats-grid">
-          <div className="stat-card"><div className="stat-value">{stats.total ?? '—'}</div><div className="stat-label">総案件数</div></div>
-          <div
-            className="stat-card"
-            role="button" tabIndex={0}
-            onClick={() => setStatusFilter('pending')}
-            onKeyDown={e => { if (e.key === 'Enter') setStatusFilter('pending'); }}
-            style={{ cursor: 'pointer', outline: statusFilter === 'pending' ? '2px solid var(--warning)' : 'none' }}
-          >
-            <div className="stat-value" style={{ color: 'var(--warning)' }}>{stats.pending ?? '—'}</div><div className="stat-label">候補日待ち</div>
+        <div className="home-filters">
+          <div className="seg" role="group" aria-label="エリア">
+            {[...AREAS, 'all'].map(a => (
+              <button key={a} type="button" className={`seg-btn${areaFilter === a ? ' active' : ''}`}
+                aria-pressed={areaFilter === a} onClick={() => { setAreaFilter(a); setMemberFilter('all'); }}>
+                {a === 'all' ? '全エリア' : a}
+              </button>
+            ))}
           </div>
-          <div
-            className="stat-card"
-            role="button" tabIndex={0}
-            onClick={() => setStatusFilter('scheduled')}
-            onKeyDown={e => { if (e.key === 'Enter') setStatusFilter('scheduled'); }}
-            style={{ cursor: 'pointer', outline: statusFilter === 'scheduled' ? '2px solid var(--accent-lt)' : 'none' }}
-          >
-            <div className="stat-value" style={{ color: 'var(--accent-lt)' }}>{stats.scheduled ?? '—'}</div><div className="stat-label">仮スケ設定済</div>
-          </div>
-          <div
-            className="stat-card"
-            role="button" tabIndex={0}
-            onClick={() => setStatusFilter('confirmed')}
-            onKeyDown={e => { if (e.key === 'Enter') setStatusFilter('confirmed'); }}
-            style={{ cursor: 'pointer', outline: statusFilter === 'confirmed' ? '2px solid var(--success)' : 'none' }}
-          >
-            <div className="stat-value" style={{ color: 'var(--success)' }}>{stats.confirmed ?? '—'}</div><div className="stat-label">確定済み</div>
-          </div>
-        </div>
-      )}
-
-      {/* 管理者専用：エリア切り替え（デフォルトは自分のエリア） */}
-      {user.role === 'admin' && (
-        <div className="filter-bar">
-          {AREAS.map(a => (
-            <button key={a} className={`filter-chip ${areaFilter === a ? 'active' : ''}`}
-              onClick={() => { setAreaFilter(a); setMemberFilter('all'); }}>
-              📍 {a}
+          <div className="home-pickers">
+            <button type="button" className={`picker-trigger compact${memberFilter === 'all' ? ' empty' : ''}`} onClick={() => setShowSalesPicker(true)}>
+              <Icon name="user" size={16} />
+              <span className="picker-trigger-text">{memberFilter !== 'all' ? memberFilter : '営業：全員'}</span>
+              <Icon name="chevronDown" size={16} className="picker-trigger-arrow" />
             </button>
-          ))}
-          <button className={`filter-chip ${areaFilter === 'all' ? 'active' : ''}`}
-            onClick={() => { setAreaFilter('all'); setMemberFilter('all'); }}>
-            🌐 全エリア
-          </button>
-        </div>
-      )}
-
-      {/* 管理者専用：営業メンバー・CS部員をリストから選択して絞り込み */}
-      {user.role === 'admin' && (
-        <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-          <div style={{ flex: 1 }}>
-            <button
-              type="button"
-              className={`picker-trigger${memberFilter === 'all' ? ' empty' : ''}`}
-              onClick={() => setShowSalesPicker(true)}
-            >
-              <span className="picker-trigger-chips">
-                {memberFilter !== 'all'
-                  ? <span className="picker-trigger-chip">👤 {memberFilter}</span>
-                  : '👤 営業：全メンバー'}
-              </span>
-              <span className="picker-trigger-arrow">▼</span>
+            <button type="button" className={`picker-trigger compact${csFilter === 'all' ? ' empty' : ''}`} onClick={() => setShowCsPicker(true)}>
+              <Icon name="wrench" size={16} />
+              <span className="picker-trigger-text">{csFilter !== 'all' ? csFilter : 'CS：全員'}</span>
+              <Icon name="chevronDown" size={16} className="picker-trigger-arrow" />
             </button>
-            {showSalesPicker && (
-              <StaffPicker
-                title="営業メンバーで絞り込み"
-                members={visibleSalesUsers}
-                value={memberFilter !== 'all' ? [memberFilter] : []}
-                onChange={(names) => setMemberFilter(names[0] || 'all')}
-                onClose={() => setShowSalesPicker(false)}
-                multi={false}
-              />
+            {(memberFilter !== 'all' || csFilter !== 'all') && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setMemberFilter('all'); setCsFilter('all'); }}>クリア</button>
             )}
           </div>
-          <div style={{ flex: 1 }}>
-            <button
-              type="button"
-              className={`picker-trigger${csFilter === 'all' ? ' empty' : ''}`}
-              onClick={() => setShowCsPicker(true)}
-            >
-              <span className="picker-trigger-chips">
-                {csFilter !== 'all'
-                  ? <span className="picker-trigger-chip">🛠 {csFilter}</span>
-                  : '🛠 CS：全員'}
-              </span>
-              <span className="picker-trigger-arrow">▼</span>
-            </button>
-            {showCsPicker && (
-              <StaffPicker
-                title="CS部員で絞り込み"
-                members={csMembers}
-                value={csFilter !== 'all' ? [csFilter] : []}
-                onChange={(names) => setCsFilter(names[0] || 'all')}
-                onClose={() => setShowCsPicker(false)}
-                multi={false}
-              />
-            )}
-          </div>
-          {(memberFilter !== 'all' || csFilter !== 'all') && (
-            <button className="btn btn-ghost btn-sm" onClick={() => { setMemberFilter('all'); setCsFilter('all'); }}>
-              クリア
-            </button>
+          {showSalesPicker && (
+            <StaffPicker title="営業メンバーで絞り込み" members={visibleSalesUsers}
+              value={memberFilter !== 'all' ? [memberFilter] : []}
+              onChange={(names) => setMemberFilter(names[0] || 'all')}
+              onClose={() => setShowSalesPicker(false)} multi={false} />
+          )}
+          {showCsPicker && (
+            <StaffPicker title="CS部員で絞り込み" members={csMembers}
+              value={csFilter !== 'all' ? [csFilter] : []}
+              onChange={(names) => setCsFilter(names[0] || 'all')}
+              onClose={() => setShowCsPicker(false)} multi={false} />
           )}
         </div>
       )}
 
-      {/* ステータスフィルター */}
-      <div className="filter-bar">
+      {/* 状態の切り替え（件数つき）。件数カードと絞り込みを1つにまとめた */}
+      <nav className="status-tabs" aria-label="状態で絞り込み">
         {STATUS_FILTERS.map(f => (
-          <button key={f.key} className={`filter-chip ${statusFilter === f.key ? 'active' : ''}`} onClick={() => setStatusFilter(f.key)}>
-            {f.label}
+          <button key={f.key} type="button" className={`status-tab${statusFilter === f.key ? ' active' : ''}`}
+            aria-pressed={statusFilter === f.key} onClick={() => setStatusFilter(f.key)}
+            style={{ '--tab-color': f.color }}>
+            <b className="num">{loading ? '—' : countOf(f.key)}</b>
+            <span>{f.label}</span>
           </button>
         ))}
-      </div>
+      </nav>
 
       {/* 削除操作バー（確定済み・キャンセルタブでのみ表示。営業は自分の案件のみ削除可能） */}
       {canDelete && filtered.length > 0 && (
-        <div style={{
-          display: 'flex', flexDirection: 'column', gap: 8,
-          padding: '10px 12px', marginBottom: 12, borderRadius: 10,
-          background: 'rgba(239,68,68,0.05)', border: '1px solid rgba(239,68,68,0.15)',
-        }}>
+        <div className="delete-bar">
           {user.role === 'sales' && (
             <div style={{ fontSize: '0.72rem', color: 'var(--text-sub)' }}>
               ご自身が担当する案件のみ削除できます
@@ -273,10 +210,10 @@ export default function DashboardPage({ onNavigate }) {
           {!selectMode ? (
             <>
               <button className="btn btn-ghost btn-sm" onClick={() => setSelectMode(true)}>
-                🗑 データ選択削除
+                <Icon name="check" size={16} />選んで削除
               </button>
               <button className="btn btn-danger btn-sm" onClick={handleDeleteAllInStatus} disabled={deleting}>
-                {deleting ? '削除中...' : `🗑 データ一括削除（${filtered.length}件）`}
+                {deleting ? '削除中...' : `表示中を一括削除（${filtered.length}件）`}
               </button>
             </>
           ) : (
@@ -300,14 +237,14 @@ export default function DashboardPage({ onNavigate }) {
       )}
 
       {loading ? (
-        <div className="empty-state">読み込み中...</div>
+        <div className="empty-state">読み込み中…</div>
       ) : filtered.length === 0 ? (
         <div className="empty-state">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5}>
             <path d="M20 7H4a2 2 0 00-2 2v9a2 2 0 002 2h16a2 2 0 002-2V9a2 2 0 00-2-2z"/>
             <path d="M16 3H8a2 2 0 00-2 2v2h12V5a2 2 0 00-2-2z"/>
           </svg>
-          <div>案件がありません</div>
+          <div>{STATUS_FILTERS.find(f => f.key === statusFilter)?.label}の案件はありません</div>
         </div>
       ) : (
         filtered.map(project => (
@@ -327,7 +264,7 @@ export default function DashboardPage({ onNavigate }) {
 
 function ProjectCard({ project, onNavigate, selectMode, selected, onToggleSelect }) {
   const hasCandidates = project.candidates?.length > 0;
-  const hasConfirmed  = !!project.confirmed_date && project.status === 'confirmed';
+  const hasConfirmed  = !!project.confirmed_date && (project.status === 'confirmed' || project.status === 'delivered');
   const isCancelled = project.status === 'cancelled';
 
   const handleClick = () => {
@@ -336,67 +273,38 @@ function ProjectCard({ project, onNavigate, selectMode, selected, onToggleSelect
   };
 
   return (
-    <div className="card" onClick={handleClick} style={{
-      cursor: 'pointer',
-      position: 'relative',
-      border: selectMode && selected ? '2px solid var(--danger)' : undefined,
-      background: selectMode && selected ? 'rgba(239,68,68,0.06)' : undefined,
-    }}>
-      {selectMode && (
-        <div style={{ position: 'absolute', top: 12, right: 12 }}>
-          <input type="checkbox" checked={selected} onChange={onToggleSelect}
-            onClick={e => e.stopPropagation()}
-            style={{ width: 20, height: 20, cursor: 'pointer' }} />
-        </div>
-      )}
-
-      <div className="card-header">
-        <div>
-          <div className="project-name">{project.project_type || '—'}</div>
-          <div className="client-name">{project.client_name}</div>
-          {project.case_id && (
-            <div style={{ fontSize: '0.68rem', color: 'var(--text-sub)', fontFamily: 'monospace', marginTop: 2 }}>
-              🆔 {project.case_id}
-            </div>
-          )}
-        </div>
-        {!selectMode && <StatusBadge status={project.status} />}
+    <button type="button" className={`card project-card${selectMode && selected ? ' selected' : ''}`} onClick={handleClick}
+      aria-pressed={selectMode ? selected : undefined}>
+      <div className="pc-top">
+        <span className="pc-id num">{project.case_id || ''}</span>
+        {selectMode
+          ? <span className={`pc-check${selected ? ' on' : ''}`} aria-hidden="true">{selected && <Icon name="check" size={14} strokeWidth={3} />}</span>
+          : <StatusBadge status={project.status} />}
+      </div>
+      <div className="pc-client">{project.client_name}</div>
+      <div className="pc-meta">
+        <span>{project.project_type || '—'}</span>
+        <span><Icon name={DELIVERY_ICONS[project.delivery_method] || 'car'} size={14} />{DELIVERY_LABELS[project.delivery_method] || '—'}</span>
+        <span><Icon name="user" size={14} />{project.sales_rep}</span>
+        <span className="pc-time">{relativeTime(project.updated_at)}</span>
       </div>
 
-      <div style={{ fontSize: '0.78rem', color: 'var(--text-sub)', display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
-        <span>👤 {project.sales_rep}</span>
-        <span>{DELIVERY_ICONS[project.delivery_method] || ''} {project.delivery_method === 'onsite' ? '現地訪問' : 'リモート'}</span>
-        <span style={{ marginLeft: 'auto' }}>{relativeTime(project.updated_at)}</span>
-      </div>
-
-      {isCancelled && (
-        <div style={{ padding: '6px 10px', borderRadius: 6, background: 'rgba(239,68,68,0.07)', border: '1px solid rgba(239,68,68,0.2)', fontSize: '0.8rem', color: 'var(--danger)' }}>
-          理由：{project.cancel_reason || '—'}
-        </div>
-      )}
+      {isCancelled && <div className="pc-foot danger">理由：{project.cancel_reason || '—'}</div>}
 
       {hasConfirmed && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', borderRadius: 8, background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.25)' }}>
-          <span>✅</span>
-          <div>
-            <div style={{ fontSize: '0.68rem', color: 'var(--success)', marginBottom: 1 }}>確定日</div>
-            <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--success)' }}>{formatDateRange(project.confirmed_date, project.confirmed_date_to, false)}</div>
-          </div>
+        <div className="pc-foot ok">
+          <Icon name="check" size={16} strokeWidth={2.4} />
+          <span>確定 <b className="num">{formatDateRange(project.confirmed_date, project.confirmed_date_to)}</b></span>
         </div>
       )}
 
       {hasCandidates && !hasConfirmed && !isCancelled && (
-        <div>
-          <div style={{ fontSize: '0.68rem', color: 'var(--text-sub)', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', marginBottom: 6 }}>候補日</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <div className="pc-foot">
+          <div className="pc-cands">
             {project.candidates.map((c, i) => (
-              <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 6, background: 'rgba(59,130,246,0.07)', border: '1px solid rgba(59,130,246,0.15)' }}>
-                <span style={{ fontSize: '0.7rem', color: 'var(--accent-lt)', fontWeight: 700, minWidth: 42 }}>第{i + 1}候補</span>
-                <span style={{ fontSize: '0.86rem', color: 'var(--text)' }}>
-                  {formatDate(c.candidate_date)}
-                  {c.candidate_time && <span style={{ color: 'var(--text-sub)', marginLeft: 8 }}>{c.candidate_time}</span>}
-                </span>
-              </div>
+              <span key={c.id} className="pc-cand num">
+                <span className="pc-cand-no">{i + 1}</span>{fmtYmd(c.candidate_date)}{c.candidate_time ? ` ${c.candidate_time}` : ''}
+              </span>
             ))}
           </div>
           {project.status === 'scheduled' && <AutoCancelLine ac={project.auto_cancel} style={{ marginTop: 6 }} />}
@@ -404,10 +312,88 @@ function ProjectCard({ project, onNavigate, selectMode, selected, onToggleSelect
       )}
 
       {!hasCandidates && !hasConfirmed && !isCancelled && (
-        <div style={{ padding: '6px 10px', borderRadius: 6, background: 'rgba(245,158,11,0.07)', border: '1px solid rgba(245,158,11,0.2)', fontSize: '0.8rem', color: 'var(--warning)' }}>
-          🗓 候補日の設定待ち（希望：{project.candidate_days || 1}日）
-        </div>
+        <div className="pc-foot warn"><Icon name="calendar" size={16} />候補日の設定待ち（希望 {project.candidate_days || 1}日分）</div>
       )}
-    </div>
+    </button>
+  );
+}
+
+// ── 要対応：役割ごとに「今やること」を並べる ─────────────────
+// 管理者：候補日の設定・自動キャンセルが近い案件・CS部員の時間重複
+// 営業：お客様への候補日提示と確定日の連絡（仮スケ設定済）
+// CS部員：今日から7日間の担当予定
+function buildActions(user, scoped, all) {
+  const list = [];
+  const daysSince = d => Math.max(0, Math.floor((Date.now() - new Date(d)) / 86400000));
+  if (user.role === 'admin') {
+    scoped.filter(p => p.status === 'pending').sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+      .forEach(p => list.push({ key: `p${p.id}`, tone: 'warn', icon: 'calendar', title: '候補日を設定する',
+        sub: `${p.client_name}・依頼から${daysSince(p.created_at || p.updated_at)}日`, to: ['detail', p.id] }));
+    scoped.filter(p => p.status === 'scheduled' && p.auto_cancel?.enabled && p.auto_cancel.business_days_left <= 5)
+      .sort((a, b) => a.auto_cancel.business_days_left - b.auto_cancel.business_days_left)
+      .forEach(p => list.push({ key: `s${p.id}`, tone: 'accent', icon: 'clock', title: '日程確定を催促する',
+        sub: `${p.client_name}・自動キャンセル ${fmtYmd(p.auto_cancel.deadline)}（${leftText(p.auto_cancel.business_days_left)}）`, to: ['detail', p.id] }));
+    // 時間重複は、エリア等の絞り込みに関係なく全案件で判定（見落とし防止）
+    const today = todayKey();
+    const seen = new Set();
+    buildEntries(all).filter(e => e.dups?.length && e.member !== UNASSIGNED && e.date >= today && e.kind !== 'delivered')
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .forEach(e => {
+        const k = `${e.member}|${e.date}`;
+        if (seen.has(k)) return; seen.add(k);
+        const d = new Date(`${e.date}T00:00:00`);
+        list.push({ key: `d${k}`, tone: 'danger', icon: 'alert', title: '時間の重複を確認する',
+          sub: `${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）${e.member}さん・${[e.p, ...e.dups.map(x => x.p)].map(p => p.client_name).filter((v, i, arr) => arr.indexOf(v) === i).join('／')}`, to: ['assign'] });
+      });
+  } else if (user.role === 'sales') {
+    scoped.filter(p => p.status === 'scheduled')
+      .sort((a, b) => (a.auto_cancel?.business_days_left ?? 99) - (b.auto_cancel?.business_days_left ?? 99))
+      .forEach(p => list.push({ key: `s${p.id}`, tone: 'accent', icon: 'clock', title: 'お客様と日程を決めて連絡する',
+        sub: `${p.client_name}${p.auto_cancel?.enabled ? `・自動キャンセル ${fmtYmd(p.auto_cancel.deadline)}` : ''}`, to: ['detail', p.id] }));
+  } else {
+    const today = todayKey();
+    const end = new Date(); end.setDate(end.getDate() + 7);
+    const endKey = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`;
+    buildEntries(all).filter(e => e.member === user.name && e.kind === 'confirmed' && e.date >= today && e.date <= endKey)
+      .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`))
+      .forEach(e => {
+        const d = new Date(`${e.date}T00:00:00`);
+        list.push({ key: `c${e.p.id}${e.date}`, tone: 'ok', icon: 'calendar', title: `${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）${e.time || '時刻未定'}`,
+          sub: `${e.p.client_name}・${e.p.project_type || ''}`, to: ['detail', e.p.id] });
+      });
+  }
+  return list;
+}
+
+function ActionPanel({ user, actions, scopeText, loading, onNavigate }) {
+  const [expanded, setExpanded] = useState(false);
+  const now = new Date();
+  const isCs = user.role === 'cs';
+  const shown = expanded ? actions : actions.slice(0, 4);
+  return (
+    <section className="home-head" aria-labelledby="home-title">
+      <p className="home-date num">{now.getMonth() + 1}月{now.getDate()}日（{WD[now.getDay()]}）・{scopeText}</p>
+      <h1 id="home-title" className="home-title">
+        {isCs ? '今後7日の担当' : '要対応'} <span className="num" style={{ color: actions.length ? (isCs ? 'var(--success-lt)' : 'var(--warning)') : 'var(--text-sub)' }}>{loading ? '—' : actions.length}</span> 件
+      </h1>
+      {!loading && (actions.length === 0 ? (
+        <div className="action-empty"><Icon name="check" size={18} strokeWidth={2.4} />{isCs ? '今後7日の担当予定はありません' : '今すぐ対応が必要な案件はありません'}</div>
+      ) : (
+        <div className="action-list">
+          {shown.map(a => (
+            <button key={a.key} type="button" className="action-item" onClick={() => onNavigate(...a.to)}>
+              <span className={`action-icon ${a.tone}`}><Icon name={a.icon} size={18} /></span>
+              <span className="action-text"><b>{a.title}</b><span>{a.sub}</span></span>
+              <Icon name="chevronRight" size={16} className="action-chev" />
+            </button>
+          ))}
+          {actions.length > 4 && (
+            <button type="button" className="action-more" onClick={() => setExpanded(x => !x)}>
+              {expanded ? '閉じる' : `ほか ${actions.length - 4} 件を表示`}
+            </button>
+          )}
+        </div>
+      ))}
+    </section>
   );
 }

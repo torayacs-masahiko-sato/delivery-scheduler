@@ -43,7 +43,7 @@ export default function MfaSetup({ setupToken, onDone, onCancel }) {
   if (result) {
     return (
       <div>
-        <div style={{ fontWeight: 700, marginBottom: 6 }}>✅ 設定が完了しました</div>
+        <div style={{ fontWeight: 700, marginBottom: 6 }}>設定が完了しました</div>
         <div style={{ fontSize: '0.8rem', color: 'var(--text-sub)', lineHeight: 1.7, marginBottom: 12 }}>
           下の<b>バックアップコード</b>は、スマホを紛失・機種変更したときの予備のログイン用です（各コード1回だけ使えます）。
           <b>この画面を閉じると二度と表示されません。</b>安全な場所に保管してください。
@@ -51,7 +51,7 @@ export default function MfaSetup({ setupToken, onDone, onCancel }) {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, padding: 12, borderRadius: 10, background: 'var(--card-bg)', border: '1px solid var(--border)', fontFamily: 'monospace', fontSize: '0.95rem', marginBottom: 10, textAlign: 'center' }}>
           {result.backup_codes.map(c => <div key={c}>{c}</div>)}
         </div>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={copyCodes} style={{ marginBottom: 12 }}>📋 コピー</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={copyCodes} style={{ marginBottom: 12 }}>コピー</button>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.84rem', marginBottom: 14, cursor: 'pointer' }}>
           <input type="checkbox" checked={saved} onChange={e => setSaved(e.target.checked)} style={{ width: 'auto', margin: 0 }} />
           バックアップコードを保管しました

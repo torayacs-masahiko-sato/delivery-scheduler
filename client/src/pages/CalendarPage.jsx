@@ -3,7 +3,8 @@ import { api } from '../api';
 import { useAuth } from '../hooks/useAuth';
 import { StatusBadge, formatDate } from '../components/StatusBadge';
 
-const DELIVERY_LABELS = { remote: '🖥 リモート', onsite: '🚗 現地訪問' };
+import { DELIVERY_LABELS } from '../constants';
+import { holidayName } from '../holidays';
 const AREAS = ['東京', '大阪'];
 
 function getMonthDays(year, month) {
@@ -143,17 +144,17 @@ export default function CalendarPage({ onNavigate }) {
             {AREAS.map(a => (
               <button key={a} className={`filter-chip ${areaFilter === a ? 'active' : ''}`}
                 onClick={() => { setAreaFilter(a); setScope('all'); }}>
-                📍 {a}
+                {a}
               </button>
             ))}
             <button className={`filter-chip ${areaFilter === 'all' ? 'active' : ''}`}
               onClick={() => { setAreaFilter('all'); setScope('all'); }}>
-              🌐 全エリア
+              全エリア
             </button>
           </div>
           {/* メンバー切り替え */}
           <div className="filter-bar" style={{ marginBottom: 16 }}>
-            <button className={`filter-chip ${scope === 'all' ? 'active' : ''}`} onClick={() => setScope('all')}>👥 全メンバー</button>
+            <button className={`filter-chip ${scope === 'all' ? 'active' : ''}`} onClick={() => setScope('all')}>全メンバー</button>
             {visibleSalesUsers.map(u => (
               <button key={u.id} className={`filter-chip ${scope === u.display_name ? 'active' : ''}`} onClick={() => setScope(u.display_name)}>
                 {u.display_name}
@@ -182,7 +183,9 @@ export default function CalendarPage({ onNavigate }) {
           const entries = k ? byDate[k] : null;
           const isBlocked = k ? blockedSet.has(k) : false;
           const isToday = k === today;
-          const isSelected = k === selected;
+          // 月初の空白マス（k が null）が「選択中」扱いにならないよう、k があるときだけ比較する
+          const isSelected = !!k && k === selected;
+          const hol = k ? holidayName(k) : '';
           // 期間候補日の中日かどうか（開始でも終了でもない）
           // 背景の色付けは「期間候補日」だけ（期間で確定した案件は、期間中の各日に緑の点で表示）
           const isCandPeriod = (e) => e._type === 'candidate' && e._isPeriod;
@@ -191,7 +194,7 @@ export default function CalendarPage({ onNavigate }) {
           const hasPeriodEnd = entries?.some(e => isCandPeriod(e) && e._isPeriodEnd);
 
           return (
-            <div key={i} onClick={() => d && setSelected(k === selected ? null : k)}
+            <div key={i} onClick={() => d && setSelected(k === selected ? null : k)} title={hol || undefined}
               style={{
                 minHeight: 44, padding: '6px 4px', cursor: d ? 'pointer' : 'default',
                 background: isSelected ? 'var(--accent)' : isBlocked ? 'rgba(239,68,68,0.1)' : isToday ? 'rgba(59,130,246,0.12)' : hasPeriodMiddle ? 'rgba(245,158,11,0.12)' : entries ? 'rgba(255,255,255,0.04)' : 'transparent',
@@ -202,7 +205,7 @@ export default function CalendarPage({ onNavigate }) {
               {d && (
                 <>
                   <span style={{ fontSize: '0.82rem', fontWeight: isToday ? 700 : 400,
-                    color: new Date(d).getDay() === 0 ? '#ef4444' : new Date(d).getDay() === 6 ? 'var(--accent-lt)' : 'var(--text)',
+                    color: isSelected ? '#fff' : (hol || new Date(d).getDay() === 0) ? 'var(--danger-lt)' : new Date(d).getDay() === 6 ? 'var(--accent-lt)' : 'var(--text)',
                   }}>{d.getDate()}</span>
                   <div style={{ display: 'flex', gap: 2, flexWrap: 'wrap', justifyContent: 'center' }}>
                     {isBlocked && <div style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--danger)' }} />}
@@ -231,7 +234,7 @@ export default function CalendarPage({ onNavigate }) {
 
           {selectedBlocked.length > 0 && (
             <div style={{ padding: '10px 12px', background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.25)', borderRadius: 8, marginBottom: 10, fontSize: '0.85rem', color: 'var(--danger)' }}>
-              🚫 予定不可日（📍 {selectedBlocked[0].area || '東京'}）
+              予定不可日（{selectedBlocked[0].area || '東京'}）
               {selectedBlocked[0].time_from && ` ${selectedBlocked[0].time_from}〜${selectedBlocked[0].time_to}`}
               {selectedBlocked[0].reason && `：${selectedBlocked[0].reason}`}
             </div>
@@ -251,23 +254,23 @@ export default function CalendarPage({ onNavigate }) {
                     {p.client_name}
                   </div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-sub)', marginTop: 2, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <span>👤 {p.sales_rep}</span>
+                    <span>{p.sales_rep}</span>
                     <span>{DELIVERY_LABELS[p.delivery_method] || ''}</span>
-                    {p._type === 'candidate' && p._time && <span>🕐 {p._time}</span>}
+                    {p._type === 'candidate' && p._time && <span>{p._time}</span>}
                     {p._type === 'confirmed' && p._isPeriod && (
                       <span style={{ color: 'var(--success)' }}>
-                        📅 期間 {p._period.from}〜{p._period.to}
+                        期間 {p._period.from}〜{p._period.to}
                         {p._isPeriodStart ? '（開始）' : p._isPeriodEnd ? '（終了）' : '（期間中）'}
                       </span>
                     )}
                     {p._type === 'candidate' && p._isPeriod && (
                       <span style={{ color: 'var(--warning)' }}>
-                        📅 期間 {p._candidate?.candidate_date}〜{p._candidate?.candidate_date_to}
+                        期間 {p._candidate?.candidate_date}〜{p._candidate?.candidate_date_to}
                         {p._isPeriodStart ? '（開始）' : p._isPeriodEnd ? '（終了）' : '（期間中）'}
                       </span>
                     )}
                     <span style={{ color: p._type === 'confirmed' ? 'var(--success)' : 'var(--warning)' }}>
-                      {p._type === 'confirmed' ? '✅ 確定' : '🗓 候補'}
+                      {p._type === 'confirmed' ? '確定' : '候補'}
                     </span>
                   </div>
                 </div>

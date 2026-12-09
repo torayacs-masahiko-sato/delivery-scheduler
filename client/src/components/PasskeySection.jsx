@@ -31,7 +31,7 @@ export default function PasskeySection({ addToast }) {
 
   return (
     <div className="card" style={{ marginBottom: 12 }}>
-      <div style={{ fontWeight: 600, marginBottom: 4 }}>🔑 生体認証・パスキー</div>
+      <div style={{ fontWeight: 600, marginBottom: 4 }}>生体認証・パスキー</div>
       <div style={{ fontSize: '0.76rem', color: 'var(--text-sub)', lineHeight: 1.6, marginBottom: 10 }}>
         端末を登録すると、次回から顔認証・指紋・端末のPINだけでログインできます（6桁コードも不要）。顔や指紋の情報は端末の外に出ません。
       </div>

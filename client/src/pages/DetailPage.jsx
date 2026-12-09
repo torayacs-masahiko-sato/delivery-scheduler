@@ -9,7 +9,9 @@ import { useAuth } from '../hooks/useAuth';
 import { StatusBadge, formatDate, formatDateTime, formatDateRange, STATUS_MAP } from '../components/StatusBadge';
 import StaffPicker from '../components/StaffPicker';
 
-import { DELIVERY_LABELS, MAX_CS_PER_CANDIDATE } from '../constants';
+import { DELIVERY_LABELS, DELIVERY_ICONS, MAX_CS_PER_CANDIDATE } from '../constants';
+import Icon from '../components/Icon';
+import MessageComposer, { findStamp } from '../components/MessageComposer';
 
 export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
   const { user } = useAuth();
@@ -52,11 +54,11 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
   // 案件ごとのメッセージ（営業⇔管理者）
   const [messages, setMessages] = useState([]);
   const [messagesLoading, setMessagesLoading] = useState(true);
-  const [messageInput, setMessageInput] = useState('');
   const [sendingMessage, setSendingMessage] = useState(false);
   // メッセージ欄への移動用・履歴の自動スクロール用
   const chatRef = useRef(null);
   const chatListRef = useRef(null);
+  const candRef = useRef(null);   // 画面下の操作バーから候補日欄へ移動する用
   // 管理者の「案件情報を編集」画面
   const [showEditModal, setShowEditModal] = useState(false);
   // 管理者の「日程変更（リスケ）」画面と、変更履歴の開閉
@@ -406,20 +408,20 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
   };
 
   // 案件ごとのメッセージ送信（営業⇔管理者）
-  const handleSendMessage = async (e) => {
-    e.preventDefault();
-    if (!messageInput.trim()) return;
+  // メッセージ送信。成功したら true を返す（入力欄を空にするかどうかの判定に使う）
+  const handleSendMessage = async (body) => {
+    if (!body.trim()) return false;
     setSendingMessage(true);
     try {
       const created = await api.sendMessage(projectId, {
-        body: messageInput.trim(),
+        body,
         sender_name: user.name,
         sender_role: isAdmin ? 'admin' : 'sales',
         sender_login_id: user.login_id,
       });
       setMessages(m => [...m, created]);
-      setMessageInput('');
-    } catch (err) { addToast(err.message, 'error'); }
+      return true;
+    } catch (err) { addToast(err.message, 'error'); return false; }
     finally { setSendingMessage(false); }
   };
 
@@ -471,17 +473,17 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
       {/* 確定モーダル（管理者用・CS部員は設定完了時に選択済み） */}
       {showConfirmModal && confirmTarget && (
         <div style={{ position:'fixed',inset:0,background:'rgba(0,0,0,0.7)',zIndex:300,display:'flex',alignItems:'center',justifyContent:'center',padding:16 }}>
-          <div style={{ background:'var(--glass-bg)',backdropFilter:'var(--glass-blur)',WebkitBackdropFilter:'var(--glass-blur)',border:'1px solid var(--glass-border)',borderRadius:20,padding:24,width:'100%',maxWidth:400 }}>
-            <div style={{ fontWeight:700,fontSize:'1.1rem',marginBottom:16 }}>📅 スケジュールを確定</div>
+          <div style={{ background: 'var(--navy-mid)', boxShadow: 'var(--shadow)',border:'1px solid var(--glass-border)',borderRadius:20,padding:24,width:'100%',maxWidth:400 }}>
+            <div style={{ fontWeight:700,fontSize:'1.1rem',marginBottom:16 }}>スケジュールを確定</div>
 
-            <div style={{ padding:'10px 12px',background:'rgba(16,185,129,0.08)',border:'1px solid rgba(16,185,129,0.25)',borderRadius:8,marginBottom:16 }}>
+            <div style={{ padding:'10px 12px',background:'rgba(34,197,94,0.08)',border:'1px solid rgba(34,197,94,0.25)',borderRadius:8,marginBottom:16 }}>
               <div style={{ fontSize:'0.72rem',color:'var(--success)',marginBottom:2 }}>確定日</div>
               <div style={{ fontWeight:600,color:'var(--success)',fontSize:'1rem' }}>
                 {formatCandDate(confirmTarget)}
               </div>
               {confirmTarget.sales_rep && (
                 <div style={{ fontSize:'0.8rem',color:'var(--success)',marginTop:4 }}>
-                  👤 担当営業：{confirmTarget.sales_rep}
+                  担当営業：{confirmTarget.sales_rep}
                 </div>
               )}
             </div>
@@ -509,7 +511,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
       {/* 関連URLの編集モーダル */}
       {showUrlEditor && (
         <div style={{ position:'fixed',inset:0,background:'rgba(0,0,0,0.7)',zIndex:300,display:'flex',alignItems:'center',justifyContent:'center',padding:16,overflowY:'auto' }}>
-          <div style={{ background:'var(--glass-bg)',backdropFilter:'var(--glass-blur)',WebkitBackdropFilter:'var(--glass-blur)',border:'1px solid var(--glass-border)',borderRadius:20,padding:24,width:'100%',maxWidth:440,maxHeight:'92vh',overflowY:'auto' }}>
+          <div style={{ background: 'var(--navy-mid)', boxShadow: 'var(--shadow)',border:'1px solid var(--glass-border)',borderRadius:20,padding:24,width:'100%',maxWidth:440,maxHeight:'92vh',overflowY:'auto' }}>
             <div style={{ fontWeight:700,fontSize:'1.1rem',marginBottom:4 }}>関連URLの編集</div>
             <div style={{ fontSize:'0.76rem',color:'var(--text-sub)',marginBottom:12,lineHeight:1.6 }}>
               URLごとにコメント（例：契約場所、納品場所）を付けられます。不要な行は「✕ 削除」で消してください。
@@ -526,7 +528,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
       {/* 候補日の新規追加の確認モーダル */}
       {showCandConfirm && (
         <div style={{ position:'fixed',inset:0,background:'rgba(0,0,0,0.7)',zIndex:300,display:'flex',alignItems:'center',justifyContent:'center',padding:16,overflowY:'auto' }}>
-          <div style={{ background:'var(--glass-bg)',backdropFilter:'var(--glass-blur)',WebkitBackdropFilter:'var(--glass-blur)',border:'1px solid var(--glass-border)',borderRadius:20,padding:24,width:'100%',maxWidth:400 }}>
+          <div style={{ background: 'var(--navy-mid)', boxShadow: 'var(--shadow)',border:'1px solid var(--glass-border)',borderRadius:20,padding:24,width:'100%',maxWidth:400 }}>
             <div style={{ fontWeight:700,fontSize:'1.1rem',marginBottom:4 }}>候補日の登録内容の確認</div>
             <div style={{ fontSize:'0.78rem',color:'var(--text-sub)',marginBottom:14 }}>
               {project?.client_name}（{project?.case_id || ''}）／ 第{(project?.candidates?.length || 0) + 1}候補（希望候補日数：{project?.candidate_days || 1}日）
@@ -548,7 +550,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
             </div>
             {conflicts?.sales_reps?.length === 1 && (
               <div style={{ fontSize:'0.78rem',color:'var(--warning)',marginBottom:12 }}>
-                ⚠️ この日時は {conflicts.sales_reps[0]}さんが仮抑え中です（登録は可能）
+                この日時は {conflicts.sales_reps[0]}さんが仮抑え中です（登録は可能）
               </div>
             )}
             <div style={{ display:'flex',gap:8 }}>
@@ -573,7 +575,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
         };
         return (
           <div style={{ position:'fixed',inset:0,background:'rgba(0,0,0,0.7)',zIndex:300,display:'flex',alignItems:'center',justifyContent:'center',padding:16,overflowY:'auto' }}>
-            <div style={{ background:'var(--glass-bg)',backdropFilter:'var(--glass-blur)',WebkitBackdropFilter:'var(--glass-blur)',border:'1px solid var(--glass-border)',borderRadius:20,padding:24,width:'100%',maxWidth:420,maxHeight:'92vh',overflowY:'auto' }}>
+            <div style={{ background: 'var(--navy-mid)', boxShadow: 'var(--shadow)',border:'1px solid var(--glass-border)',borderRadius:20,padding:24,width:'100%',maxWidth:420,maxHeight:'92vh',overflowY:'auto' }}>
               <div style={{ fontWeight:700,fontSize:'1.1rem',marginBottom:4 }}>候補日の設定内容の確認</div>
               <div style={{ fontSize:'0.78rem',color:'var(--text-sub)',marginBottom:14,lineHeight:1.6 }}>
                 {project?.client_name}{project?.case_id ? `（${project.case_id}）` : ''}<br />
@@ -585,8 +587,8 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
                   <div style={{ fontSize:'0.72rem',color:'var(--text-sub)',marginBottom:2 }}>{c.label || `第${idx + 1}候補`}</div>
                   <div style={{ fontWeight:600,fontSize:'0.92rem' }}>{formatCandDate(c)}</div>
                   <div style={{ fontSize:'0.75rem',color:'var(--text-sub)',marginTop:4,lineHeight:1.6 }}>
-                    👤 営業：{c.sales_rep || project?.sales_rep || '—'}<br />
-                    🛠 CS：{(c.cs_members || []).join('、') || '—'}
+                    営業：{c.sales_rep || project?.sales_rep || '—'}<br />
+                    CS：{(c.cs_members || []).join('、') || '—'}
                   </div>
                 </div>
               ))}
@@ -594,7 +596,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
               {isShort && (
                 <div style={{ marginTop:12 }}>
                   <div style={{ fontSize:'0.82rem',color:'var(--warning)',fontWeight:600,marginBottom:6 }}>
-                    ⚠️ 候補日が希望日数（{maxD}日）より{maxD - list.length}件少ない状態です
+                    候補日が希望日数（{maxD}日）より{maxD - list.length}件少ない状態です
                   </div>
                   <div className="form-group">
                     <label>不足理由 *</label>
@@ -630,8 +632,8 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
       {/* キャンセルモーダル */}
       {showCancelModal && (
         <div style={{ position:'fixed',inset:0,background:'rgba(0,0,0,0.7)',zIndex:300,display:'flex',alignItems:'center',justifyContent:'center',padding:16 }}>
-          <div style={{ background:'var(--glass-bg)',backdropFilter:'var(--glass-blur)',WebkitBackdropFilter:'var(--glass-blur)',border:'1px solid var(--glass-border)',borderRadius:20,padding:24,width:'100%',maxWidth:380 }}>
-            <div style={{ fontWeight:700,fontSize:'1.1rem',marginBottom:8,color:'var(--danger)' }}>⚠️ キャンセル確認</div>
+          <div style={{ background: 'var(--navy-mid)', boxShadow: 'var(--shadow)',border:'1px solid var(--glass-border)',borderRadius:20,padding:24,width:'100%',maxWidth:380 }}>
+            <div style={{ fontWeight:700,fontSize:'1.1rem',marginBottom:8,color:'var(--danger)' }}>キャンセル確認</div>
             <div style={{ fontSize:'0.82rem',color:'var(--text-sub)',marginBottom:16,lineHeight:1.6 }}>
               キャンセルすると候補日は削除されます。<br />{isAdmin ? 'キャンセル後も、管理者は「キャンセルを取り消す」で元に戻せます。' : 'キャンセル後に再開が必要な場合は、管理者に取り消しを依頼してください。'}
             </div>
@@ -650,21 +652,34 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
         </div>
       )}
 
-      {/* ヘッダー */}
-      <div style={{ display:'flex',alignItems:'center',gap:12,marginBottom:20 }}>
-        <button className="btn btn-ghost btn-sm" onClick={onBack} style={{ whiteSpace:'nowrap', flexShrink:0 }}>← 戻る</button>
-        <StatusBadge status={project.status} />
-        <div style={{ marginLeft:'auto', display:'flex', gap:6, flexWrap:'wrap', justifyContent:'flex-end' }}>
-          {(isOwner || isAdmin) && (
-            <button className="btn btn-ghost btn-sm" onClick={() => chatRef.current?.scrollIntoView({ behavior:'smooth', block:'start' })}>
-              💬 メッセージ{messages.length ? `（${messages.length}）` : ''}
-            </button>
-          )}
-          {isAdmin && project.status !== 'cancelled' && (
-            <button className="btn btn-ghost btn-sm" onClick={() => setShowEditModal(true)}>✏️ 編集</button>
-          )}
-        </div>
+      {/* ヘッダー：戻る＋「…」メニュー（編集・状態変更・キャンセル・削除はここにまとめる） */}
+      <div className="dt-bar">
+        <button type="button" className="dt-back" onClick={onBack}><Icon name="chevronLeft" size={20} strokeWidth={2.2} />戻る</button>
+        <DetailMenu items={[
+          isAdmin && !isCancelled && { label: '案件情報を編集', icon: 'edit', onClick: () => setShowEditModal(true) },
+          isAdmin && isConfirmed && { label: '日程変更（リスケ）', icon: 'calendar', onClick: () => setShowReschedule(true) },
+          ...(isAdmin && !isCancelled ? Object.entries(STATUS_MAP)
+            .filter(([key]) => key !== project.status && key !== 'cancelled')
+            .map(([key, { label }]) => ({ label: `状態を「${label}」に変更`, icon: 'refresh', onClick: () => handleStatusChange(key), group: '管理者：状態の変更' })) : []),
+          canCancel && { label: 'この案件をキャンセル', icon: 'ban', onClick: () => setShowCancelModal(true), danger: true, group: '取り消しが難しい操作' },
+          isAdmin && { label: '案件を削除', icon: 'trash', onClick: handleDelete, danger: true, group: '取り消しが難しい操作' },
+        ].filter(Boolean)} disabled={busy} />
       </div>
+
+      {/* 案件の見出し */}
+      <div className="dt-hero">
+        <div className="dt-hero-top">
+          {project.case_id && <span className="dt-id num">{project.case_id}</span>}
+          <StatusBadge status={project.status} />
+        </div>
+        <h1 className="dt-title">{project.client_name}</h1>
+        <p className="dt-sub">
+          <span>{project.project_type || '—'}</span>
+          <span><Icon name={DELIVERY_ICONS[project.delivery_method] || 'car'} size={15} />{DELIVERY_LABELS[project.delivery_method] || '—'}</span>
+          <span><Icon name="user" size={15} />営業 {project.sales_rep}</span>
+        </p>
+      </div>
+      {!isCancelled && <ProgressSteps status={project.status} />}
       {showEditModal && (
         <ProjectEditModal
           project={project}
@@ -677,13 +692,11 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
           addToast={addToast}
         />
       )}
-      <div className="page-title">{project.project_type || '—'}</div>
-      <div className="page-sub">{project.client_name}</div>
 
       {/* 確定バナー */}
       {isConfirmed && project.confirmed_date && (
         <div className="confirmed-banner">
-          <span style={{ fontSize:'1.2rem' }}>✅</span>
+          <span style={{ color:'var(--success-lt)', display:'flex' }}><Icon name="check" size={22} strokeWidth={2.6} /></span>
           <div style={{ flex:1 }}>
             <div style={{ fontSize:'0.72rem',color:'var(--success)',marginBottom:2 }}>確定日</div>
             <div className="date-text">{formatDateRange(project.confirmed_date, project.confirmed_date_to)}</div>
@@ -696,18 +709,18 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
                   type="button"
                   className="btn btn-ghost btn-sm"
                   onClick={() => setShowReschedule(true)}
-                  style={{ borderColor:'rgba(16,185,129,0.4)',color:'var(--success)' }}
+                  style={{ borderColor:'rgba(34,197,94,0.4)',color:'var(--success)' }}
                 >
-                  📅 日程変更（リスケ）
+                  日程変更（リスケ）
                 </button>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
                   onClick={() => setShowEditCsPicker(true)}
                   disabled={editingCs}
-                  style={{ borderColor:'rgba(16,185,129,0.4)',color:'var(--success)' }}
+                  style={{ borderColor:'rgba(34,197,94,0.4)',color:'var(--success)' }}
                 >
-                  🛠 CS担当者を変更
+                  CS担当者を変更
                 </button>
                 {showEditCsPicker && (
                   <StaffPicker
@@ -732,7 +745,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
         <div className="card" style={{ marginBottom:16, padding:'10px 14px' }}>
           <button type="button" onClick={() => setShowHistory(v => !v)} aria-expanded={showHistory}
             style={{ background:'none', border:'none', padding:0, color:'var(--text)', fontFamily:'inherit', fontSize:'0.85rem', fontWeight:600, cursor:'pointer', width:'100%', textAlign:'left' }}>
-            🔁 日程変更（リスケ）の履歴：{project.reschedule_history.length}回 {showHistory ? '▲' : '▼'}
+            日程変更（リスケ）の履歴：{project.reschedule_history.length}回 {showHistory ? '▲' : '▼'}
           </button>
           {showHistory && (
             <div style={{ marginTop:8, display:'flex', flexDirection:'column', gap:8 }}>
@@ -776,7 +789,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
           <div style={{ fontSize:'0.88rem' }}>理由：{project.cancel_reason || '—'}</div>
           {isAdmin ? (
             <button type="button" className="btn btn-ghost btn-sm" style={{ marginTop:10 }} onClick={() => setShowRestore(true)}>
-              ↩️ キャンセルを取り消す
+              キャンセルを取り消す
             </button>
           ) : (
             <div style={{ fontSize:'0.75rem',color:'var(--text-sub)',marginTop:6 }}>再開が必要な場合は管理者にご連絡ください</div>
@@ -801,7 +814,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
         <div className="card" style={{ marginBottom: 16, padding: '10px 12px' }}>
           <button type="button" onClick={() => setShowCancelHistory(v => !v)}
             style={{ background:'none',border:'none',padding:0,color:'var(--text)',fontSize:'0.84rem',cursor:'pointer',width:'100%',textAlign:'left' }}>
-            ↩️ キャンセル・取り消しの履歴：{project.cancel_history.length}件 {showCancelHistory ? '▲' : '▼'}
+            キャンセル・取り消しの履歴：{project.cancel_history.length}件 {showCancelHistory ? '▲' : '▼'}
           </button>
           {showCancelHistory && (
             <div style={{ marginTop: 8 }}>
@@ -817,57 +830,34 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
         </div>
       )}
 
-      {/* メタ情報 */}
-      <div className="detail-meta">
-        {project.case_id && (
-          <div className="meta-item" style={{ gridColumn: '1 / -1' }}>
-            <div className="meta-label">案件ID</div>
-            <div className="meta-value" style={{ fontFamily: 'monospace', letterSpacing: '0.04em' }}>
-              {project.case_id}
-            </div>
-          </div>
-        )}
-        <div className="meta-item"><div className="meta-label">担当営業</div><div className="meta-value">{project.sales_rep}</div></div>
+      {/* 案件情報（ラベルと値の一覧。見出しと重なる案件ID・状態はここには出さない） */}
+      <dl className="card dt-info">
         {project.requested_by && project.requested_by !== project.sales_rep && (
-          <div className="meta-item"><div className="meta-label">依頼した営業</div><div className="meta-value">{project.requested_by}</div></div>
+          <div className="dt-row"><dt>依頼した営業</dt><dd>{project.requested_by}</dd></div>
         )}
-        <div className="meta-item"><div className="meta-label">納品方法</div><div className="meta-value">{DELIVERY_LABELS[project.delivery_method]||'—'}</div></div>
-        <div className="meta-item"><div className="meta-label">ステータス</div><div className="meta-value">{STATUS_MAP[project.status]?.label??project.status}</div></div>
-        <div className="meta-item"><div className="meta-label">希望候補日数</div><div className="meta-value">{maxDays}日</div></div>
-        {(isOwner || isAdmin) && (
-          <div className="meta-item" style={{ gridColumn:'1/-1' }}>
-            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
-              <div className="meta-label">関連URL</div>
-              <button className="btn btn-ghost btn-sm" onClick={openUrlEditor} disabled={busy} style={{ padding:'2px 8px', fontSize:'0.72rem' }}>
-                {(project.client_urls || []).length ? '編集' : '+ 追加'}
-              </button>
-            </div>
-            <div style={{ marginTop: 4 }}><UrlListView rows={project.client_urls} /></div>
-          </div>
+        <div className="dt-row"><dt>希望候補日数</dt><dd className="num">{maxDays}日分</dd></div>
+        {(project.cs_members||[]).length > 0 && !isConfirmed && (
+          <div className="dt-row"><dt>CS担当者</dt><dd>{project.cs_members.join('、')}</dd></div>
         )}
-        {(project.cs_members||[]).length > 0 && (
-          <div className="meta-item" style={{ gridColumn:'1/-1' }}>
-            <div className="meta-label">CS担当者</div>
-            <div className="meta-value">{project.cs_members.join('、')}</div>
-          </div>
+        {project.confirmed_date && !isConfirmed && (
+          <div className="dt-row"><dt>確定日時</dt><dd className="num">{formatDateRange(project.confirmed_date, project.confirmed_date_to)}</dd></div>
         )}
         {project.shortage_reason && (
-          <div className="meta-item" style={{ gridColumn:'1/-1' }}>
-            <div className="meta-label">不足理由</div>
-            <div className="meta-value" style={{ color:'var(--warning)' }}>{project.shortage_reason}</div>
+          <div className="dt-row"><dt>不足理由</dt><dd style={{ color:'var(--warning)' }}>{project.shortage_reason}</dd></div>
+        )}
+        {(isOwner || isAdmin) && (
+          <div className="dt-row">
+            <dt>関連URL</dt>
+            <dd>
+              <UrlListView rows={project.client_urls} />
+              <button className="btn btn-ghost btn-sm" onClick={openUrlEditor} disabled={busy} style={{ marginTop: (project.client_urls || []).length ? 6 : 0 }}>
+                {(project.client_urls || []).length ? '編集' : '＋ 追加'}
+              </button>
+            </dd>
           </div>
         )}
-        {project.confirmed_date && (
-          <div className="meta-item" style={{ gridColumn:'1/-1' }}>
-            <div className="meta-label">確定日時</div>
-            <div className="meta-value">{formatDateRange(project.confirmed_date, project.confirmed_date_to)}</div>
-          </div>
-        )}
-        <div className="meta-item" style={{ gridColumn:'1/-1' }}>
-          <div className="meta-label">最終更新</div>
-          <div className="meta-value">{formatDateTime(project.updated_at)}</div>
-        </div>
-      </div>
+        <div className="dt-row"><dt>最終更新</dt><dd className="num">{formatDateTime(project.updated_at)}</dd></div>
+      </dl>
 
       {(project.memo || isOwner || isAdmin) && (
         <div className="card">
@@ -889,7 +879,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
 
       {/* 候補日セクション */}
       {!isCancelled && (
-        <div className="card">
+        <div className="card" ref={candRef} style={{ scrollMarginTop: 80 }}>
           {/* 仮スケ設定済み：自動キャンセル予定日（確定期限）と、管理者の延長ボタン */}
           {isScheduled && (
             <AutoCancelInfo project={project} isAdmin={isAdmin} addToast={addToast}
@@ -1026,15 +1016,15 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
               {conflicts && (
                 conflicts.blocked ? (
                   <div style={{ fontSize:'0.78rem',color:'var(--danger)',marginBottom:8 }}>
-                    🚫 管理者により予定不可{conflicts.blockedInfo?.reason ? `（${conflicts.blockedInfo.reason}）` : ''}
+                    管理者により予定不可{conflicts.blockedInfo?.reason ? `（${conflicts.blockedInfo.reason}）` : ''}
                   </div>
                 ) : conflicts.sales_reps?.length >= 2 ? (
                   <div style={{ fontSize:'0.78rem',color:'var(--danger)',marginBottom:8 }}>
-                    ⛔ {conflicts.sales_reps.join('さんと ')}さんが抑えているため登録不可
+                    {conflicts.sales_reps.join('さんと ')}さんが抑えているため登録不可
                   </div>
                 ) : conflicts.sales_reps?.length === 1 ? (
                   <div style={{ fontSize:'0.78rem',color:'var(--warning)',marginBottom:8 }}>
-                    ⚠️ {conflicts.sales_reps[0]}さんが仮抑え中（登録は可能）
+                    {conflicts.sales_reps[0]}さんが仮抑え中（登録は可能）
                   </div>
                 ) : null
               )}
@@ -1050,7 +1040,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
 
           {/* 確定済み表示 */}
           {isConfirmed && project.confirmed_date && (
-            <div style={{ padding:'12px 14px',borderRadius:8,background:'rgba(16,185,129,0.08)',border:'1px solid rgba(16,185,129,0.25)' }}>
+            <div style={{ padding:'12px 14px',borderRadius:8,background:'rgba(34,197,94,0.08)',border:'1px solid rgba(34,197,94,0.25)' }}>
               <div style={{ fontSize:'1rem',fontWeight:600,color:'var(--success)' }}>{formatDateRange(project.confirmed_date, project.confirmed_date_to)}</div>
             </div>
           )}
@@ -1058,7 +1048,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
           {/* 候補日一覧 */}
           {!isConfirmed && cands.length === 0 && (
             <div style={{ color:'var(--text-sub)',fontSize:'0.85rem' }}>
-              {isPending ? '🗓 管理者が候補日を設定します（営業からの設定はできません）' : '候補日がありません'}
+              {isPending ? '管理者が候補日を設定します（営業からの設定はできません）' : '候補日がありません'}
             </div>
           )}
           {!isConfirmed && cands.map(c => (
@@ -1068,12 +1058,12 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
                 <div className="confirm-date">{formatCandDate(c)}</div>
                 {c.sales_rep && (
                   <div style={{ fontSize:'0.72rem',color:'var(--text-sub)',marginTop:3 }}>
-                    👤 {c.sales_rep}
+                    {c.sales_rep}
                   </div>
                 )}
                 {(c.cs_members || []).length > 0 && (
                   <div style={{ fontSize:'0.72rem',color:'var(--accent-lt)',marginTop:3 }}>
-                    🛠 CS：{(c.cs_members || []).join('、')}
+                    CS：{(c.cs_members || []).join('、')}
                   </div>
                 )}
               </div>
@@ -1102,13 +1092,13 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
               {/* 進捗バー */}
               <div style={{
                 padding:'8px 12px',borderRadius:8,marginBottom:12,fontSize:'0.8rem',
-                background: candidatesReady ? 'rgba(16,185,129,0.08)' : candidatesOver ? 'rgba(239,68,68,0.08)' : 'rgba(245,158,11,0.08)',
-                border: `1px solid ${candidatesReady ? 'rgba(16,185,129,0.25)' : candidatesOver ? 'rgba(239,68,68,0.25)' : 'rgba(245,158,11,0.25)'}`,
+                background: candidatesReady ? 'rgba(34,197,94,0.08)' : candidatesOver ? 'rgba(239,68,68,0.08)' : 'rgba(245,158,11,0.08)',
+                border: `1px solid ${candidatesReady ? 'rgba(34,197,94,0.25)' : candidatesOver ? 'rgba(239,68,68,0.25)' : 'rgba(245,158,11,0.25)'}`,
                 color: candidatesReady ? 'var(--success)' : candidatesOver ? 'var(--danger)' : 'var(--warning)',
               }}>
-                {candidatesReady && `✅ 候補日 ${cands.length}/${maxDays} 件 — 希望日数ちょうどです`}
-                {candidatesOver && `⚠️ 候補日 ${cands.length}/${maxDays} 件 — 希望日数を超えています。${cands.length - maxDays}件削除してください`}
-                {candidatesShort && `🗓 候補日 ${cands.length}/${maxDays} 件 — あと${maxDays - cands.length}件追加してください`}
+                {candidatesReady && `候補日 ${cands.length}/${maxDays} 件 — 希望日数ちょうどです`}
+                {candidatesOver && `候補日 ${cands.length}/${maxDays} 件 — 希望日数を超えています。${cands.length - maxDays}件削除してください`}
+                {candidatesShort && `候補日 ${cands.length}/${maxDays} 件 — あと${maxDays - cands.length}件追加してください`}
               </div>
 
               {/* 候補日ごとのCS担当まとめ表示 */}
@@ -1117,22 +1107,21 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
                 return allCs.length > 0 ? (
                   <div style={{ marginBottom:12,padding:'8px 12px',background:'rgba(59,130,246,0.06)',border:'1px solid rgba(59,130,246,0.2)',borderRadius:8 }}>
                     <div style={{ fontSize:'0.72rem',color:'var(--text-sub)',marginBottom:4 }}>設定済みCS担当者（各候補日に設定）</div>
-                    <div style={{ fontSize:'0.85rem',color:'var(--accent-lt)' }}>🛠 {allCs.join('、')}</div>
+                    <div style={{ fontSize:'0.85rem',color:'var(--accent-lt)' }}>{allCs.join('、')}</div>
                     <div style={{ fontSize:'0.7rem',color:'var(--text-sub)',marginTop:4 }}>
                       ※ 各候補日のCS部員は候補日追加フォームで変更できます
                     </div>
                   </div>
                 ) : (
                   <div style={{ marginBottom:12,padding:'8px 12px',background:'rgba(255,255,255,0.03)',border:'1px solid var(--border)',borderRadius:8,fontSize:'0.8rem',color:'var(--text-sub)' }}>
-                    🛠 CS部員未選択（候補日追加フォームで選択してください）
+                    CS部員未選択（候補日追加フォームで選択してください）
                   </div>
                 );
               })()}
 
-              <button className="btn btn-success btn-full" onClick={handleFinalizeCandidates}
-                disabled={busy || cands.length === 0}>
-                候補日の設定完了（通知メールを送信）
-              </button>
+              <div style={{ fontSize:'0.76rem', color:'var(--text-sub)' }}>
+                準備ができたら、画面下の「候補日の設定完了」で営業へ通知します。
+              </div>
             </div>
           )}
         </div>
@@ -1141,7 +1130,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
       {/* メッセージ（営業⇔管理者のやり取り） */}
       {(isOwner || isAdmin) && (
         <div className="card" ref={chatRef} style={{ scrollMarginTop: 70 }}>
-          <div className="section-title">💬 メッセージ（営業・管理者間の連絡）</div>
+          <div className="section-title">メッセージ（営業・管理者間の連絡）</div>
           <div style={{ fontSize:'0.72rem', color:'var(--text-sub)', marginTop:-6, marginBottom:8 }}>
             {messages.length ? `これまでのやり取り ${messages.length}件（古い順・最新が一番下）` : '仮スケ設定後・日程確定後も、この欄でやり取りできます'}
           </div>
@@ -1156,89 +1145,131 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
               <div style={{ fontSize:'0.8rem', color:'var(--text-sub)', textAlign:'center', padding:'12px 0' }}>まだメッセージはありません</div>
             ) : messages.map(m => {
               const mine = m.sender_login_id === user.login_id;
+              const stamp = findStamp(m.body);
               return (
-                <div key={m.id} style={{
-                  alignSelf: mine ? 'flex-end' : 'flex-start',
-                  maxWidth: '85%',
-                  background: mine ? 'rgba(59,130,246,0.18)' : 'var(--card-bg)',
-                  border: `1px solid ${mine ? 'var(--accent)' : 'var(--border)'}`,
-                  borderRadius: 12,
-                  padding: '8px 12px',
-                }}>
-                  <div style={{ fontSize:'0.68rem', color:'var(--text-sub)', marginBottom:3, display:'flex', gap:6, alignItems:'center' }}>
-                    <span style={{ fontWeight:600 }}>{m.sender_name}</span>
-                    <span style={{
-                      fontSize:'0.62rem', padding:'0px 6px', borderRadius:99,
-                      background: m.sender_role === 'admin' ? 'rgba(139,92,246,0.18)' : 'rgba(16,185,129,0.18)',
-                      color: m.sender_role === 'admin' ? '#a78bfa' : 'var(--success)',
-                    }}>
-                      {m.sender_role === 'admin' ? '管理者' : '営業'}
-                    </span>
-                    <span>{formatDateTime(m.created_at)}</span>
+                <div key={m.id} className={`msg${mine ? ' mine' : ''}${stamp ? ' is-stamp' : ''}`}>
+                  <div className="msg-meta">
+                    <span className="msg-name">{m.sender_name}</span>
+                    <span className={`msg-role ${m.sender_role === 'admin' ? 'admin' : 'sales'}`}>{m.sender_role === 'admin' ? '管理者' : '営業'}</span>
+                    <span className="num">{formatDateTime(m.created_at)}</span>
                   </div>
-                  <div style={{ fontSize:'0.85rem', whiteSpace:'pre-wrap', wordBreak:'break-word' }}>{m.body}</div>
+                  {stamp ? (
+                    <div className="msg-stamp"><span className="msg-stamp-emoji">{stamp.emoji}</span><span className="msg-stamp-text">{stamp.text}</span></div>
+                  ) : (
+                    <div className="msg-body">{m.body}</div>
+                  )}
                 </div>
               );
             })}
           </div>
-          <form onSubmit={handleSendMessage} style={{ display:'flex', gap:8 }}>
-            <input
-              value={messageInput}
-              onChange={e => setMessageInput(e.target.value)}
-              placeholder="メッセージを入力..."
-              style={{ flex:1 }}
-              disabled={sendingMessage}
-            />
-            <button type="submit" className="btn btn-primary btn-sm" disabled={sendingMessage || !messageInput.trim()}>
-              送信
-            </button>
-          </form>
+          <MessageComposer onSend={handleSendMessage} sending={sendingMessage} />
         </div>
       )}
 
-      {/* アクションボタン */}
-      <div style={{ display:'flex',flexDirection:'column',gap:10,marginTop:8 }}>
-        {canRemind && (
-          <button className="btn btn-ghost btn-full" onClick={handleRemind} disabled={busy}
-            style={{ borderColor:'var(--warning)',color:'var(--warning)' }}>
-            🔔 リマインドを送信（CS部管理者・自身へメール）
+      {/* 画面下に固定する操作バー：その時点で一番やるべき操作を1つだけ大きく出す */}
+      <ActionBar
+        messageCount={(isOwner || isAdmin) ? messages.length : null}
+        onMessages={() => chatRef.current?.scrollIntoView({ behavior:'smooth', block:'start' })}
+        primary={(() => {
+          const toCands = () => candRef.current?.scrollIntoView({ behavior:'smooth', block:'start' });
+          if (isAdmin && isPending) {
+            if (cands.length) return { label: '候補日の設定完了（営業へ通知）', onClick: handleFinalizeCandidates, tone: 'success' };
+            if (canEditCandidates) return { label: '候補日を追加する', onClick: () => {
+              setEditingCandidateId(null);
+              setNewCandidate(c => ({ ...c, sales_rep: c.sales_rep || project.sales_rep || '' }));
+              setShowAddForm(true); setTimeout(toCands, 50);
+            } };
+          }
+          if (canRemindConfirm) return { label: `${project.sales_rep}さんへ日程確定を催促`, onClick: handleRemindConfirm };
+          if (canRemind) return { label: 'リマインドを送る（管理者・自分へメール）', onClick: handleRemind, tone: 'warn' };
+          if (isOwner && canConfirm) return { label: '候補日から日程を確定する', onClick: toCands, tone: 'success' };
+          return null;
+        })()}
+        disabled={busy}
+      />
+    </>
+  );
+}
+
+// ── 進み具合（依頼 → 候補日の提示 → 日程確定 → 納品） ─────────
+const STEPS = ['依頼', '候補日の提示', '日程確定', '納品'];
+// 状態ごとに「いま進めている段階」の番号（0始まり）。納品済みはすべて完了
+const CURRENT_STEP = { pending: 1, scheduled: 2, confirmed: 3, delivered: 4 };
+function ProgressSteps({ status }) {
+  const cur = CURRENT_STEP[status] ?? 1;
+  return (
+    <ol className="dt-steps" aria-label="進み具合">
+      {STEPS.map((label, i) => {
+        const state = i < cur ? 'done' : i === cur ? 'current' : 'todo';
+        return (
+          <li key={label} className={`dt-step ${state}`} aria-current={state === 'current' ? 'step' : undefined}>
+            <span className="dt-step-dot">{state === 'done' && <Icon name="check" size={13} strokeWidth={3} />}</span>
+            <span className="dt-step-label">{label}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+// ── 「…」メニュー（頻度の低い操作・取り消しにくい操作をまとめる） ──
+function DetailMenu({ items, disabled }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = e => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const onKey = e => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+  if (!items.length) return null;
+  let lastGroup = null;
+  return (
+    <div className="acct" ref={ref}>
+      <button type="button" className="dt-more" onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open}
+        aria-label="その他の操作（編集・キャンセル・削除など）"><Icon name="more" size={20} /></button>
+      {open && (
+        <div className="acct-menu dt-menu" role="menu">
+          {items.map((it, i) => {
+            const head = it.group && it.group !== lastGroup ? it.group : null;
+            lastGroup = it.group || null;
+            return (
+              <div key={i}>
+                {head && <div className="dt-menu-group">{head}</div>}
+                <button type="button" role="menuitem" className={`acct-item${it.danger ? ' danger' : ''}`} disabled={disabled}
+                  onClick={() => { setOpen(false); it.onClick(); }}>
+                  <Icon name={it.icon} />{it.label}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── 画面下の操作バー ─────────────────────────────────
+function ActionBar({ primary, messageCount, onMessages, disabled }) {
+  if (!primary && messageCount === null) return null;
+  const cls = primary?.tone === 'success' ? 'btn-success' : primary?.tone === 'ghost' ? 'btn-ghost' : primary?.tone === 'warn' ? 'btn-warn' : 'btn-primary';
+  return (
+    <div className="dt-actionbar">
+      <div className="dt-actionbar-in">
+        {messageCount !== null && (
+          <button type="button" className={`dt-msg-btn${primary ? '' : ' wide'}`} onClick={onMessages}
+            aria-label={`メッセージ（${messageCount}件）`}>
+            <Icon name="message" size={22} />
+            {!primary && <span>メッセージ</span>}
+            {messageCount > 0 && <span className="dt-msg-count num">{messageCount}</span>}
           </button>
         )}
-        {canRemindConfirm && (
-          <button className="btn btn-ghost btn-full" onClick={handleRemindConfirm} disabled={busy}
-            style={{ borderColor:'var(--accent-lt)',color:'var(--accent-lt)' }}>
-            🔔 {project.sales_rep}さんへ日程確定を催促
-          </button>
-        )}
-        {canCancel && !isCancelled && (
-          <button className="btn btn-ghost btn-sm" onClick={() => setShowCancelModal(true)} disabled={busy}
-            style={{ color:'var(--danger)',borderColor:'rgba(239,68,68,0.3)',alignSelf:'flex-start' }}>
-            この案件をキャンセル
-          </button>
+        {primary && (
+          <button type="button" className={`btn ${cls} dt-primary`} onClick={primary.onClick} disabled={disabled}>{primary.label}</button>
         )}
       </div>
-
-      {/* 管理者専用：ステータス変更 */}
-      {isAdmin && !isCancelled && (
-        <div className="card" style={{ marginTop:12 }}>
-          <div className="section-title">管理者：ステータス変更</div>
-          <div style={{ display:'flex',gap:8,flexWrap:'wrap' }}>
-            {Object.entries(STATUS_MAP).map(([key, { label }]) =>
-              key !== project.status && key !== 'cancelled' && (
-                <button key={key} className="btn btn-ghost btn-sm" onClick={() => handleStatusChange(key)} disabled={busy}>
-                  {label}へ変更
-                </button>
-              )
-            )}
-          </div>
-        </div>
-      )}
-
-      {isAdmin && (
-        <div style={{ marginTop:8 }}>
-          <button className="btn btn-danger btn-sm" onClick={handleDelete}>案件を削除</button>
-        </div>
-      )}
-    </>
+    </div>
   );
 }

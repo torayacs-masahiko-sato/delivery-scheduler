@@ -1,6 +1,6 @@
 export const STATUS_MAP = {
   pending:   { label: '候補日待ち',  cls: 'badge-pending' },
-  scheduled: { label: '仮スケ設定済', cls: 'badge-confirmed' },
+  scheduled: { label: '仮スケ設定済', cls: 'badge-scheduled' },
   confirmed: { label: '日程確定',    cls: 'badge-confirmed' },
   delivered: { label: '納品済み',    cls: 'badge-delivered' },
   cancelled: { label: 'キャンセル',  cls: 'badge-cancelled' },

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api';
+import Icon from '../components/Icon';
 
 export default function AdminUsersPage({ addToast }) {
   const [tab, setTab] = useState('users');
@@ -9,12 +10,12 @@ export default function AdminUsersPage({ addToast }) {
       <div className="page-title">管理者設定</div>
       <div className="filter-bar" style={{ marginBottom: 20 }}>
         {[
-          { key: 'users',     label: '👤 営業メンバー' },
-          { key: 'cs',        label: '🛠 CS部員' },
-          { key: 'admins',    label: '🔑 管理者' },
-          { key: 'blocked',   label: '🚫 予定不可日' },
-          { key: 'email',     label: '📧 メール設定' },
-          { key: 'templates', label: '✏️ メール文面' },
+          { key: 'users',     label: '営業メンバー' },
+          { key: 'cs',        label: 'CS部員' },
+          { key: 'admins',    label: '管理者' },
+          { key: 'blocked',   label: '予定不可日' },
+          { key: 'email',     label: 'メール設定' },
+          { key: 'templates', label: 'メール文面' },
         ].map(t => (
           <button key={t.key} className={`filter-chip ${tab === t.key ? 'active' : ''}`} onClick={() => setTab(t.key)}>
             {t.label}
@@ -76,7 +77,7 @@ function UsersTab({ addToast }) {
       {showForm && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 200,
           display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-          <div style={{ background: 'var(--glass-bg)', backdropFilter: 'var(--glass-blur)', WebkitBackdropFilter: 'var(--glass-blur)', border: '1px solid var(--glass-border)',
+          <div style={{ background: 'var(--navy-mid)', boxShadow: 'var(--shadow)', border: '1px solid var(--glass-border)',
             borderRadius: 20, padding: 24, width: '100%', maxWidth: 380 }}>
             <div style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: 20 }}>
               {editTarget ? '営業担当を編集' : '営業担当を追加'}
@@ -118,7 +119,7 @@ function UsersTab({ addToast }) {
                     }}>
                       <input type="radio" name="area" value={a} checked={form.area === a}
                         onChange={() => setForm(f => ({ ...f, area: a }))} style={{ width: 'auto', margin: 0 }} />
-                      <span style={{ fontSize: '0.88rem' }}>📍 {a}</span>
+                      <span style={{ fontSize: '0.88rem' }}>{a}</span>
                     </label>
                   ))}
                 </div>
@@ -146,14 +147,14 @@ function UsersTab({ addToast }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{ fontWeight: 600 }}>{u.display_name}</span>
               <span style={{ fontSize: '0.68rem', padding: '1px 7px', borderRadius: 99, background: 'rgba(59,130,246,0.15)', color: 'var(--accent-lt)' }}>
-                📍 {u.area || '東京'}
+                {u.area || '東京'}
               </span>
             </div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-sub)', fontFamily: 'monospace' }}>
               ID: {u.login_id}
             </div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-sub)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {u.email ? `📧 ${u.email}` : '📧 未設定'}
+              {u.email ? `${u.email}` : '未設定'}
             </div>
             <MfaLine target={u} reload={load} addToast={addToast} />
           </div>
@@ -215,7 +216,7 @@ function CsMembersTab({ addToast }) {
       {showForm && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 200,
           display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-          <div style={{ background: 'var(--glass-bg)', backdropFilter: 'var(--glass-blur)', WebkitBackdropFilter: 'var(--glass-blur)', border: '1px solid var(--glass-border)',
+          <div style={{ background: 'var(--navy-mid)', boxShadow: 'var(--shadow)', border: '1px solid var(--glass-border)',
             borderRadius: 20, padding: 24, width: '100%', maxWidth: 380 }}>
             <div style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: 20 }}>
               {editTarget ? 'CS部員を編集' : 'CS部員を追加'}
@@ -256,7 +257,7 @@ function CsMembersTab({ addToast }) {
                     }}>
                       <input type="radio" name="cs_area" value={a} checked={form.area === a}
                         onChange={() => setForm(f => ({ ...f, area: a }))} style={{ width: 'auto', margin: 0 }} />
-                      <span style={{ fontSize: '0.88rem' }}>📍 {a}</span>
+                      <span style={{ fontSize: '0.88rem' }}>{a}</span>
                     </label>
                   ))}
                 </div>
@@ -278,18 +279,18 @@ function CsMembersTab({ addToast }) {
         <div key={m.id} className="card" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--purple, #7C3AED)',
             display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, flexShrink: 0, color: '#fff' }}>
-            🛠
+            <Icon name="wrench" size={18} />
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{ fontWeight: 600 }}>{m.display_name}</span>
               <span style={{ fontSize: '0.68rem', padding: '1px 7px', borderRadius: 99, background: 'rgba(59,130,246,0.15)', color: 'var(--accent-lt)' }}>
-                📍 {m.area || '東京'}
+                {m.area || '東京'}
               </span>
             </div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-sub)', fontFamily: 'monospace' }}>ID: {m.login_id}</div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-sub)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {m.email ? `📧 ${m.email}` : '📧 未設定'}
+              {m.email ? `${m.email}` : '未設定'}
             </div>
             <MfaLine target={m} reload={load} addToast={addToast} />
           </div>
@@ -350,7 +351,7 @@ function AdminsTab({ addToast }) {
       {showForm && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 200,
           display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-          <div style={{ background: 'var(--glass-bg)', backdropFilter: 'var(--glass-blur)', WebkitBackdropFilter: 'var(--glass-blur)', border: '1px solid var(--glass-border)',
+          <div style={{ background: 'var(--navy-mid)', boxShadow: 'var(--shadow)', border: '1px solid var(--glass-border)',
             borderRadius: 20, padding: 24, width: '100%', maxWidth: 380 }}>
             <div style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: 20 }}>
               {editTarget ? '管理者情報を編集' : '管理者を追加'}
@@ -391,7 +392,7 @@ function AdminsTab({ addToast }) {
                     }}>
                       <input type="radio" name="admin_area" value={a} checked={form.area === a}
                         onChange={() => setForm(f => ({ ...f, area: a }))} style={{ width: 'auto', margin: 0 }} />
-                      <span style={{ fontSize: '0.88rem' }}>📍 {a}</span>
+                      <span style={{ fontSize: '0.88rem' }}>{a}</span>
                     </label>
                   ))}
                 </div>
@@ -414,20 +415,20 @@ function AdminsTab({ addToast }) {
           <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--navy)',
             border: '1px solid var(--accent)',
             display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, flexShrink: 0 }}>
-            🔑
+            <Icon name="key" size={18} />
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{ fontWeight: 600 }}>{a.display_name}</span>
               <span style={{ fontSize: '0.68rem', padding: '1px 7px', borderRadius: 99, background: 'rgba(59,130,246,0.15)', color: 'var(--accent-lt)' }}>
-                📍 {a.area || '東京'}
+                {a.area || '東京'}
               </span>
             </div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-sub)', fontFamily: 'monospace' }}>
               ID: {a.login_id}
             </div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-sub)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {a.email ? `📧 ${a.email}` : '📧 未設定'}
+              {a.email ? `${a.email}` : '未設定'}
             </div>
             <MfaLine target={a} reload={load} addToast={addToast} />
           </div>
@@ -483,7 +484,7 @@ function BlockedTab({ addToast }) {
       <div className="filter-bar" style={{ marginBottom: 16 }}>
         {['東京', '大阪'].map(a => (
           <button key={a} className={`filter-chip ${areaFilter === a ? 'active' : ''}`} onClick={() => setAreaFilter(a)}>
-            📍 {a}
+            {a}
           </button>
         ))}
       </div>
@@ -506,7 +507,7 @@ function BlockedTab({ addToast }) {
                   }}>
                     <input type="radio" name="blocked_area" value={a} checked={form.area === a}
                       onChange={() => setForm(f => ({ ...f, area: a }))} style={{ width: 'auto', margin: 0 }} />
-                    <span style={{ fontSize: '0.88rem' }}>📍 {a}</span>
+                    <span style={{ fontSize: '0.88rem' }}>{a}</span>
                   </label>
                 ))}
               </div>
@@ -541,7 +542,7 @@ function BlockedTab({ addToast }) {
         <div key={b.id} className="card" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ flex: 1 }}>
             <div style={{ color: 'var(--danger)', fontWeight: 600, fontSize: '0.9rem' }}>
-              🚫 {b.date}{b.time_from ? ` ${b.time_from}〜${b.time_to || ''}` : '（終日）'}
+              {b.date}{b.time_from ? ` ${b.time_from}〜${b.time_to || ''}` : '（終日）'}
             </div>
             {b.reason && <div style={{ fontSize: '0.78rem', color: 'var(--text-sub)', marginTop: 2 }}>{b.reason}</div>}
           </div>
@@ -590,9 +591,9 @@ function EmailTab({ addToast }) {
         <div className="section-title">メール送信方法</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {[
-            { value: 'gmail_api', label: '🔑 Gmail API（OAuth2）', sub: '推奨 — 独自ドメイン不要・Render無料枠でも動作（環境変数に GMAIL_CLIENT_ID 等を設定）' },
-            { value: 'gmail_smtp', label: '📨 Gmail SMTP', sub: '独自ドメイン不要だが Render 有料プランが必要' },
-            { value: 'resend', label: '⚡ Resend API', sub: '独自ドメイン必要' },
+            { value: 'gmail_api', label: 'Gmail API（OAuth2）', sub: '推奨 — 独自ドメイン不要・Render無料枠でも動作（環境変数に GMAIL_CLIENT_ID 等を設定）' },
+            { value: 'gmail_smtp', label: 'Gmail SMTP', sub: '独自ドメイン不要だが Render 有料プランが必要' },
+            { value: 'resend', label: 'Resend API', sub: '独自ドメイン必要' },
           ].map(opt => (
             <label key={opt.value} style={{
               display: 'flex', flexDirection: 'column', gap: 4, cursor: 'pointer',
@@ -633,7 +634,7 @@ function EmailTab({ addToast }) {
             </div>
           ))}
           <div style={{ marginTop: 12, padding: '8px 12px', background: 'rgba(59,130,246,0.06)', border: '1px solid rgba(59,130,246,0.2)', borderRadius: 8, fontSize: '0.75rem', color: 'var(--text-sub)', lineHeight: 1.7 }}>
-            ⚠️ OAuthの同意画面を「本番環境」に設定してください。「テスト」のままだとリフレッシュトークンが7日で失効します。
+            OAuthの同意画面を「本番環境」に設定してください。「テスト」のままだとリフレッシュトークンが7日で失効します。
           </div>
         </div>
       )}
@@ -675,14 +676,14 @@ function EmailTab({ addToast }) {
           <div className="text-sub" style={{ fontSize: '0.8rem' }}>通知先が登録されていません</div>
         ) : (settings.notify_emails || []).map(email => (
           <div key={email} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
-            <span style={{ fontSize: '0.88rem' }}>📧 {email}</span>
+            <span style={{ fontSize: '0.88rem' }}>{email}</span>
             <button className="btn btn-ghost btn-sm" onClick={() => removeEmail(email)}>削除</button>
           </div>
         ))}
       </div>
 
       <div style={{ display: 'flex', gap: 8 }}>
-        <button className="btn btn-ghost" style={{ flex: 1 }} onClick={handleTest} disabled={testing}>{testing ? '送信中...' : '📨 テスト送信（設定確認）'}</button>
+        <button className="btn btn-ghost" style={{ flex: 1 }} onClick={handleTest} disabled={testing}>{testing ? '送信中...' : 'テスト送信（設定確認）'}</button>
         <button className="btn btn-primary" style={{ flex: 1 }} onClick={handleSave} disabled={loading}>{loading ? '保存中...' : '設定を保存'}</button>
       </div>
     </>
@@ -691,18 +692,18 @@ function EmailTab({ addToast }) {
 
 // ── メールテンプレート編集 ─────────────────────────────────────
 const TEMPLATE_LABELS = {
-  schedule_proposed:   { label: '📝 新規依頼通知', desc: '営業が案件を登録したとき' },
-  candidates_set:      { label: '🗓 候補日設定完了', desc: '管理者が候補日の設定を完了したとき' },
-  schedule_confirmed:  { label: '✅ スケジュール確定', desc: '営業が候補日を確定したとき' },
-  schedule_cancelled:  { label: '❌ キャンセル通知', desc: '案件がキャンセルされたとき' },
-  reminder:            { label: '🔔 リマインド', desc: '営業がリマインドボタンを押したとき' },
-  auto_cancel_warning: { label: '⚠️ 自動キャンセル警告', desc: '自動キャンセル予定日の前営業日に送信（期限が変わった場合は改めて送信）' },
-  auto_cancelled:      { label: '⏰ 自動キャンセル通知', desc: '確定期限までに確定されず自動キャンセルされたとき' },
-  cancel_restored:     { label: '↩️ キャンセル取り消し', desc: '管理者がキャンセル済み案件を元に戻したとき（通知ありの場合）' },
-  cs_members_changed:  { label: '🔁 CS担当変更', desc: '管理者が確定済み案件のCS担当者を変更したとき' },
-  schedule_changed:    { label: '📅 日程変更（リスケ）', desc: '管理者が確定済み案件の日程・CS担当を変更したとき（通知ありの場合）' },
-  confirm_reminder:    { label: '📣 日程確定の催促', desc: '管理者が仮スケ設定済み案件の営業担当へ確定を催促したとき' },
-  project_message:     { label: '💬 新着メッセージ', desc: '案件内で営業⇔管理者がメッセージを送信したとき' },
+  schedule_proposed:   { label: '新規依頼通知', desc: '営業が案件を登録したとき' },
+  candidates_set:      { label: '候補日設定完了', desc: '管理者が候補日の設定を完了したとき' },
+  schedule_confirmed:  { label: 'スケジュール確定', desc: '営業が候補日を確定したとき' },
+  schedule_cancelled:  { label: 'キャンセル通知', desc: '案件がキャンセルされたとき' },
+  reminder:            { label: 'リマインド', desc: '営業がリマインドボタンを押したとき' },
+  auto_cancel_warning: { label: '自動キャンセル警告', desc: '自動キャンセル予定日の前営業日に送信（期限が変わった場合は改めて送信）' },
+  auto_cancelled:      { label: '自動キャンセル通知', desc: '確定期限までに確定されず自動キャンセルされたとき' },
+  cancel_restored:     { label: 'キャンセル取り消し', desc: '管理者がキャンセル済み案件を元に戻したとき（通知ありの場合）' },
+  cs_members_changed:  { label: 'CS担当変更', desc: '管理者が確定済み案件のCS担当者を変更したとき' },
+  schedule_changed:    { label: '日程変更（リスケ）', desc: '管理者が確定済み案件の日程・CS担当を変更したとき（通知ありの場合）' },
+  confirm_reminder:    { label: '日程確定の催促', desc: '管理者が仮スケ設定済み案件の営業担当へ確定を催促したとき' },
+  project_message:     { label: '新着メッセージ', desc: '案件内で営業⇔管理者がメッセージを送信したとき' },
 };
 const AVAILABLE_VARS = {
   schedule_proposed:   ['case_id', 'project_type', 'client_name', 'sales_rep', 'delivery_method', 'candidate_days', 'memo', 'detail_url'],
@@ -828,11 +829,11 @@ function MfaLine({ target, reload, addToast }) {
   return (
     <div style={{ fontSize: '0.72rem', color: 'var(--text-sub)', marginTop: 2, display: 'flex', flexDirection: 'column', gap: 3 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <span>🔐 多要素認証: {target.mfa_enabled ? <b style={{ color: 'var(--success, #22c55e)' }}>有効</b> : '未設定'}</span>
+        <span>多要素認証: {target.mfa_enabled ? <b style={{ color: 'var(--success, #22c55e)' }}>有効</b> : '未設定'}</span>
         {target.mfa_enabled && <button type="button" className="btn btn-ghost btn-sm" style={smallBtn} onClick={handleReset}>リセット</button>}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <span>🔑 パスキー: {target.passkey_count ? <b>{target.passkey_count}台</b> : '未登録'}</span>
+        <span>パスキー: {target.passkey_count ? <b>{target.passkey_count}台</b> : '未登録'}</span>
         {target.passkey_count > 0 && <button type="button" className="btn btn-ghost btn-sm" style={smallBtn} onClick={() => setShowPk(true)}>端末を確認</button>}
       </div>
       {/* カードの装飾（ぼかし効果）の内側だと全画面表示にならないため、画面全体（body直下）に表示する */}
@@ -853,8 +854,8 @@ function UserPasskeysModal({ target, onClose, addToast }) {
   };
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, color: 'var(--text)' }}>
-      <div style={{ background: 'var(--glass-bg)', backdropFilter: 'var(--glass-blur)', WebkitBackdropFilter: 'var(--glass-blur)', border: '1px solid var(--glass-border)', borderRadius: 20, padding: 24, width: '100%', maxWidth: 400 }}>
-        <div style={{ fontWeight: 700, fontSize: '1.05rem', marginBottom: 12 }}>🔑 {target.display_name} さんの登録端末</div>
+      <div style={{ background: 'var(--navy-mid)', boxShadow: 'var(--shadow)', border: '1px solid var(--glass-border)', borderRadius: 20, padding: 24, width: '100%', maxWidth: 400 }}>
+        <div style={{ fontWeight: 700, fontSize: '1.05rem', marginBottom: 12 }}>{target.display_name} さんの登録端末</div>
         {!list && <div style={{ fontSize: '0.85rem' }}>読み込み中...</div>}
         {list && list.length === 0 && <div style={{ fontSize: '0.85rem', marginBottom: 12 }}>登録済みの端末はありません</div>}
         {list && list.map(pk => (

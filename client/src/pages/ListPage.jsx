@@ -214,11 +214,11 @@ export default function ListPage({ onNavigate, addToast }) {
 
   return (
     <div className="list-page">
-      <div className="page-title">📋 案件一覧</div>
+      <div className="page-title">案件一覧</div>
 
       {/* ── 絞り込み・表示切替（開閉式） ── */}
       <button type="button" className="btn btn-ghost btn-sm list-filter-toggle" onClick={() => setFiltersOpen(o => !o)} aria-expanded={filtersOpen}>
-        🔍 絞り込み・表示切替 {filtersOpen ? '▲' : '▼'}
+        絞り込み・表示切替 {filtersOpen ? '▲' : '▼'}
         <span className="list-filter-summary">{[
           groupBy !== 'none' && { month: '月ごと', sales: '担当営業ごと', cs: 'CS担当ごと' }[groupBy],
           month && monthLabel(month),

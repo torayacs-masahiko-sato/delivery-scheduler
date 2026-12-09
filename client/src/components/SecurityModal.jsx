@@ -6,7 +6,7 @@ import PasskeySection from './PasskeySection';
 
 const errBox = { color: 'var(--danger)', fontSize: '0.82rem', marginBottom: 12, padding: '8px 12px', background: 'rgba(239,68,68,0.08)', borderRadius: 8 };
 
-/** ヘッダーの🔐から開く「セキュリティ設定」。管理者は必須（解除不可）、営業・CS部員は任意で設定できる */
+/** ヘッダーのから開く「セキュリティ設定」。管理者は必須（解除不可）、営業・CS部員は任意で設定できる */
 export default function SecurityModal({ onClose, addToast }) {
   const { user, updateUser } = useAuth();
   const [status, setStatus] = useState(null);
@@ -37,9 +37,9 @@ export default function SecurityModal({ onClose, addToast }) {
 
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, overflowY: 'auto' }}>
-      <div style={{ background: 'var(--glass-bg)', backdropFilter: 'var(--glass-blur)', WebkitBackdropFilter: 'var(--glass-blur)', border: '1px solid var(--glass-border)', borderRadius: 20, padding: 24, width: '100%', maxWidth: 400, maxHeight: '92vh', overflowY: 'auto' }}>
+      <div style={{ background: 'var(--navy-mid)', boxShadow: 'var(--shadow)', border: '1px solid var(--glass-border)', borderRadius: 20, padding: 24, width: '100%', maxWidth: 400, maxHeight: '92vh', overflowY: 'auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-          <div style={{ fontWeight: 700, fontSize: '1.1rem' }}>🔐 セキュリティ設定</div>
+          <div style={{ fontWeight: 700, fontSize: '1.1rem' }}>セキュリティ設定</div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>閉じる</button>
         </div>
 

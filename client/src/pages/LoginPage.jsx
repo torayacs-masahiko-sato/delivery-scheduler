@@ -3,6 +3,7 @@ import { api } from '../api';
 import { useAuth } from '../hooks/useAuth';
 import MfaSetup from '../components/MfaSetup';
 import { passkeySupported, loginWithPasskey } from '../passkey';
+import Icon from '../components/Icon';
 
 const errBox = { color: 'var(--danger)', fontSize: '0.82rem', marginBottom: 12, padding: '8px 12px', background: 'rgba(239,68,68,0.08)', borderRadius: 8 };
 
@@ -69,7 +70,7 @@ export default function LoginPage() {
     <div className="login-wrap">
       <div className="login-card">
         <div style={{ textAlign: 'center', marginBottom: 28 }}>
-          <div style={{ fontSize: '2.4rem', marginBottom: 10 }}>{stage === 'password' ? '📦' : '🔐'}</div>
+          <div style={{ marginBottom: 10, color: 'var(--accent-lt)', display: 'flex', justifyContent: 'center' }}><Icon name={stage === 'password' ? 'box' : 'shield'} size={44} strokeWidth={1.6} /></div>
           <div className="login-title">{stage === 'setup' ? '多要素認証の設定' : stage === 'code' ? '認証コードの入力' : '納品スケジューラー'}</div>
           <div className="login-sub">
             {stage === 'password' && 'ログインIDとパスワードを入力してください'}
@@ -100,7 +101,7 @@ export default function LoginPage() {
                   <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />または<div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
                 </div>
                 <button type="button" className="btn btn-ghost btn-full" onClick={handlePasskey} disabled={loading}>
-                  🔑 生体認証・パスキーでログイン
+                  生体認証・パスキーでログイン
                 </button>
                 <div style={{ fontSize: '0.7rem', color: 'var(--text-sub)', textAlign: 'center', marginTop: 6, lineHeight: 1.5 }}>
                   顔認証・指紋・端末のPINでログインできます（事前に端末の登録が必要です）
