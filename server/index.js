@@ -694,6 +694,20 @@ async function initDB() {
         key   TEXT PRIMARY KEY,
         value TEXT NOT NULL
       );
+      -- 担当表の「案件以外の予定」（年休・午前休・外出など）。CS部員が自分の行に登録する
+      -- user_id で持つのは、表示名の重複を許しているため（名前だと別人と区別できない）
+      CREATE TABLE IF NOT EXISTS member_schedules (
+        id          TEXT PRIMARY KEY,
+        user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        date        TEXT NOT NULL,
+        kind        TEXT NOT NULL,
+        note        TEXT DEFAULT '',
+        created_by  TEXT DEFAULT '',
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_member_schedules_date ON member_schedules(date);
+      CREATE INDEX IF NOT EXISTS idx_member_schedules_user_date ON member_schedules(user_id, date);
       CREATE TABLE IF NOT EXISTS case_id_counters (
         prefix   TEXT PRIMARY KEY,
         last_seq INTEGER NOT NULL DEFAULT 0
@@ -815,7 +829,7 @@ async function initDB() {
     // ── RLS（Row Level Security）を全テーブルで有効化 ─────────────
     // アプリは postgres ロールで直接接続するため RLS の影響を受けず、動作は変わらない。
     // Supabase の PostgREST 経由の外部アクセスのみをブロックする（Lint: "RLS Disabled in Public" 対策）。
-    const rlsTables = ['users', 'projects', 'schedule_candidates', 'blocked_dates', 'settings', 'case_id_counters', 'project_messages', 'user_passkeys'];
+    const rlsTables = ['users', 'projects', 'schedule_candidates', 'blocked_dates', 'settings', 'case_id_counters', 'project_messages', 'user_passkeys', 'member_schedules'];
     for (const t of rlsTables) {
       await client.query(`ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY`).catch(e => {
         console.error(`[RLS] ${t} の有効化に失敗:`, e.message);
@@ -1033,6 +1047,72 @@ app.post('/api/blocked-dates', async (req, res) => {
 });
 app.delete('/api/blocked-dates/:id', async (req, res) => {
   await pool.query('DELETE FROM blocked_dates WHERE id=$1', [req.params.id]);
+  res.json({ success: true });
+});
+
+// ── 担当表：案件以外の予定（年休・午前休・午後休・外出・出張・在宅勤務） ──────
+// 見られるのは管理者とCS部員。登録・変更・削除は「本人の行」か管理者のみ（他人の予定は触れない）
+const MEMBER_SCHEDULE_KINDS = ['annual', 'am_off', 'pm_off', 'out', 'trip', 'remote'];
+const MEMBER_SCHEDULE_NOTE_MAX = 50;
+const MEMBER_SCHEDULE_PER_DAY_MAX = 3;
+const isYmd = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !isNaN(new Date(`${v}T00:00:00Z`));
+const canViewMemberSchedules = req => req.auth?.role === 'admin' || req.auth?.role === 'cs';
+const canEditMemberSchedule = (req, userId) => req.auth?.role === 'admin' || (req.auth?.role === 'cs' && req.auth.uid === userId);
+const MEMBER_SCHEDULE_SELECT = `SELECT ms.*, u.display_name AS member_name FROM member_schedules ms JOIN users u ON u.id = ms.user_id`;
+function checkMemberScheduleBody({ kind, note }) {
+  if (!MEMBER_SCHEDULE_KINDS.includes(kind)) return '予定の種類を選んでください';
+  if (String(note || '').length > MEMBER_SCHEDULE_NOTE_MAX) return `メモは${MEMBER_SCHEDULE_NOTE_MAX}文字以内で入力してください`;
+  return null;
+}
+
+app.get('/api/member-schedules', async (req, res) => {
+  if (!canViewMemberSchedules(req)) return res.status(403).json({ error: 'この情報は管理者・CS部員のみ閲覧できます' });
+  const { from, to } = req.query;
+  if (!isYmd(from) || !isYmd(to)) return res.status(400).json({ error: '期間の指定が正しくありません' });
+  const { rows } = await pool.query(`${MEMBER_SCHEDULE_SELECT} WHERE ms.date BETWEEN $1 AND $2 ORDER BY ms.date, ms.created_at`, [from, to]);
+  res.json(rows);
+});
+
+app.post('/api/member-schedules', async (req, res) => {
+  const { user_id, date, kind } = req.body || {};
+  const note = String(req.body?.note || '').trim();
+  if (!canEditMemberSchedule(req, user_id)) return res.status(403).json({ error: '自分の行の予定だけ登録できます' });
+  if (!isYmd(date)) return res.status(400).json({ error: '日付が正しくありません' });
+  const bad = checkMemberScheduleBody({ kind, note });
+  if (bad) return res.status(400).json({ error: bad });
+  const { rows: target } = await pool.query("SELECT id FROM users WHERE id=$1 AND role='cs'", [user_id]);
+  if (!target[0]) return res.status(400).json({ error: '登録先のCS部員が見つかりません' });
+  const { rows: sameDay } = await pool.query('SELECT kind FROM member_schedules WHERE user_id=$1 AND date=$2', [user_id, date]);
+  if (sameDay.some(r => r.kind === kind)) return res.status(409).json({ error: 'この日には同じ予定がすでに登録されています' });
+  if (sameDay.length >= MEMBER_SCHEDULE_PER_DAY_MAX) return res.status(400).json({ error: `1日に登録できる予定は${MEMBER_SCHEDULE_PER_DAY_MAX}件までです` });
+  const id = uuidv4();
+  await pool.query('INSERT INTO member_schedules (id,user_id,date,kind,note,created_by) VALUES ($1,$2,$3,$4,$5,$6)',
+    [id, user_id, date, kind, note, req.auth.name || '']);
+  const { rows } = await pool.query(`${MEMBER_SCHEDULE_SELECT} WHERE ms.id=$1`, [id]);
+  res.status(201).json(rows[0]);
+});
+
+app.put('/api/member-schedules/:id', async (req, res) => {
+  const { rows: cur } = await pool.query('SELECT * FROM member_schedules WHERE id=$1', [req.params.id]);
+  if (!cur[0]) return res.status(404).json({ error: '予定が見つかりません（削除された可能性があります）' });
+  if (!canEditMemberSchedule(req, cur[0].user_id)) return res.status(403).json({ error: '自分の行の予定だけ変更できます' });
+  const kind = req.body?.kind;
+  const note = String(req.body?.note || '').trim();
+  const bad = checkMemberScheduleBody({ kind, note });
+  if (bad) return res.status(400).json({ error: bad });
+  const { rows: dup } = await pool.query('SELECT id FROM member_schedules WHERE user_id=$1 AND date=$2 AND kind=$3 AND id<>$4',
+    [cur[0].user_id, cur[0].date, kind, cur[0].id]);
+  if (dup[0]) return res.status(409).json({ error: 'この日には同じ予定がすでに登録されています' });
+  await pool.query('UPDATE member_schedules SET kind=$2, note=$3, updated_at=NOW() WHERE id=$1', [cur[0].id, kind, note]);
+  const { rows } = await pool.query(`${MEMBER_SCHEDULE_SELECT} WHERE ms.id=$1`, [cur[0].id]);
+  res.json(rows[0]);
+});
+
+app.delete('/api/member-schedules/:id', async (req, res) => {
+  const { rows: cur } = await pool.query('SELECT user_id FROM member_schedules WHERE id=$1', [req.params.id]);
+  if (!cur[0]) return res.json({ success: true }); // すでに無い＝目的は達成
+  if (!canEditMemberSchedule(req, cur[0].user_id)) return res.status(403).json({ error: '自分の行の予定だけ削除できます' });
+  await pool.query('DELETE FROM member_schedules WHERE id=$1', [req.params.id]);
   res.json({ success: true });
 });
 
