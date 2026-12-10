@@ -63,6 +63,11 @@ export const api = {
   getBlockedDates: (area) => req('GET', `/blocked-dates${area ? `?area=${encodeURIComponent(area)}` : ''}`),
   createBlockedDate: (data) => req('POST', '/blocked-dates', data),
   deleteBlockedDate: (id) => req('DELETE', `/blocked-dates/${id}`),
+  // 担当表：案件以外の予定（年休・外出など）。from/to は 'YYYY-MM-DD'
+  getMemberSchedules: (from, to) => req('GET', `/member-schedules?from=${from}&to=${to}`),
+  createMemberSchedule: (data) => req('POST', '/member-schedules', data),
+  updateMemberSchedule: (id, data) => req('PUT', `/member-schedules/${id}`, data),
+  deleteMemberSchedule: (id) => req('DELETE', `/member-schedules/${id}`),
   getEmailSettings: () => req('GET', '/settings/email'),
   updateEmailSettings: (data) => req('PUT', '/settings/email', data),
   testEmail: () => req('POST', '/settings/email/test'),

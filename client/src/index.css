@@ -1317,3 +1317,61 @@ textarea { resize: vertical; min-height: 80px; }
 @media (max-width: 420px) {
   .mc-emojis { grid-template-columns: repeat(8, minmax(0, 1fr)); }
 }
+
+/* ══════════════════════════════════════════
+   担当表：案件以外の予定（年休・外出など）
+   色の意味：休み系＝ローズ、外出・出張＝ティール、在宅勤務＝バイオレット
+   ══════════════════════════════════════════ */
+:root { --ms-off: #fb7185; --ms-away: #2dd4bf; --ms-remote: #a78bfa; }
+[data-theme="light"] { --ms-off: #be123c; --ms-away: #0f766e; --ms-remote: #6d28d9; }
+.asg-ms {
+  display: flex; align-items: baseline; gap: 4px; width: 100%; padding: 3px 6px; border-radius: 6px;
+  border: 0; font-family: inherit; text-align: left; cursor: pointer; line-height: 1.35;
+  background: color-mix(in srgb, var(--ms-tone) 16%, transparent); color: var(--text);
+  box-shadow: inset 3px 0 0 var(--ms-tone);
+}
+.asg-ms.off { --ms-tone: var(--ms-off); }
+.asg-ms.away { --ms-tone: var(--ms-away); }
+.asg-ms.remote { --ms-tone: var(--ms-remote); }
+.asg-ms:focus-visible { outline: none; box-shadow: inset 3px 0 0 var(--ms-tone), var(--focus-ring); }
+.asg-ms-label { font-size: 0.72rem; font-weight: 700; color: var(--ms-tone); white-space: nowrap; }
+.asg-ms-note { font-size: 0.66rem; color: var(--text-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.asg-ms.static { width: auto; cursor: default; padding: 3px 8px; }
+.asg-legend .lg-ms-off { background: color-mix(in srgb, var(--ms-off) 30%, transparent); border-color: transparent; }
+.asg-legend .lg-ms-away { background: color-mix(in srgb, var(--ms-away) 30%, transparent); border-color: transparent; }
+.asg-legend .lg-ms-remote { background: color-mix(in srgb, var(--ms-remote) 30%, transparent); border-color: transparent; }
+
+/* 自分の行：名前に「あなた」、日付欄はダブルクリックできることが分かるように */
+.asg-you { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 99px; font-size: 0.62rem; font-weight: 700; background: var(--accent); color: #fff; vertical-align: 1px; }
+.asg-own-row .asg-mem { box-shadow: inset 3px 0 0 var(--accent), 1px 0 0 var(--border); }
+.asg-table td.asg-editable { cursor: cell; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+@media (hover: hover) {
+  .asg-table td.asg-editable:hover { outline: 1px dashed var(--accent); outline-offset: -3px; }
+}
+
+/* 登録ダイアログ */
+.ms-body { padding: 14px 20px 20px; }
+.ms-list { list-style: none; display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.ms-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); flex-wrap: wrap; }
+.ms-item.editing { border-color: var(--accent); background: var(--tint-accent); }
+.ms-item-text { flex: 1; min-width: 120px; display: flex; flex-direction: column; font-size: 0.88rem; word-break: break-word; }
+.ms-by { font-size: 0.7rem; }
+.ms-muted { color: var(--text-sub); font-size: 0.8rem; }
+.ms-item-actions { display: flex; gap: 6px; }
+.ms-del { color: var(--danger-lt); }
+.ms-kinds { border: 0; padding: 0; margin: 0 0 12px; }
+.ms-kinds legend { font-size: 0.82rem; font-weight: 700; color: var(--text); margin-bottom: 8px; padding: 0; }
+.ms-kind-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ms-kind {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 52px; margin: 0; padding: 6px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--border-strong); background: var(--navy-lt); color: var(--text); font-size: 0.9rem; font-weight: 600;
+}
+.ms-kind input { position: absolute; opacity: 0; pointer-events: none; }
+.ms-kind.off { --ms-tone: var(--ms-off); } .ms-kind.away { --ms-tone: var(--ms-away); } .ms-kind.remote { --ms-tone: var(--ms-remote); }
+.ms-kind.on { border: 2px solid var(--ms-tone); background: color-mix(in srgb, var(--ms-tone) 16%, var(--navy-lt)); color: var(--ms-tone); }
+.ms-kind:focus-within { box-shadow: var(--focus-ring); }
+.ms-kind.used { opacity: 0.45; cursor: not-allowed; }
+.ms-used { font-size: 0.62rem; font-weight: 500; color: var(--text-sub); }
+.ms-note-label { display: flex; justify-content: space-between; }
+@media (max-width: 380px) { .ms-kind-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

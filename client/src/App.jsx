@@ -205,7 +205,7 @@ function AppInner() {
         )}
         {page === 'users' && user.role === 'admin' && <AdminUsersPage addToast={addToast} />}
         {page === 'list' && user.role === 'admin' && <ListPage onNavigate={navigate} addToast={addToast} />}
-        {page === 'assign' && canAssign && <AssignmentPage onNavigate={navigate} />}
+        {page === 'assign' && canAssign && <AssignmentPage onNavigate={navigate} addToast={addToast} />}
       </main>
 
       <nav className={`bottom-nav${page === 'detail' ? ' on-detail' : ''}`} aria-label="メインメニュー" style={{ gridTemplateColumns: `repeat(${NAV.length}, minmax(0, 1fr))` }}>

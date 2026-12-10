@@ -8,7 +8,7 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { api } from '../api';
 import { useAuth } from '../hooks/useAuth';
-import { DELIVERY_LABELS } from '../constants';
+import { DELIVERY_LABELS, MEMBER_SCHEDULE_KINDS, MEMBER_SCHEDULE_NOTE_MAX } from '../constants';
 import Icon from '../components/Icon';
 import { holidayName } from '../holidays';
 import { buildEntries, UNASSIGNED, toKey, pad } from '../schedule';
@@ -28,7 +28,10 @@ const fmtRange = (from, to) => (to && to > from ? `${fmtMD(from)}〜${fmtMD(to)}
 // カーソル操作ができる端末か（スマホ・タブレットはタップで詳細を開く）
 const canHover = () => typeof window !== 'undefined' && window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
 
-export default function AssignmentPage({ onNavigate }) {
+const MS_KIND = Object.fromEntries(MEMBER_SCHEDULE_KINDS.map(k => [k.key, k]));
+const DOUBLE_TAP_MS = 350; // スマホのダブルタップと判定する間隔
+
+export default function AssignmentPage({ onNavigate, addToast = () => {} }) {
   const { user } = useAuth();
   const now = new Date();
   const todayKey = toKey(now.getFullYear(), now.getMonth(), now.getDate());
@@ -42,6 +45,10 @@ export default function AssignmentPage({ onNavigate }) {
   const [showTent, setShowTent] = useState(true);
   const [tip, setTip] = useState(null);       // { e, rect }
   const [selected, setSelected] = useState(null);
+  // 案件以外の予定（年休・外出など）。表示中の月の分だけ読み込む
+  const [msched, setMsched] = useState([]);
+  const [msDialog, setMsDialog] = useState(null); // { row, date } 登録ダイアログ
+  const lastTapRef = useRef({ key: '', at: 0 });
   const boardRef = useRef(null);
   const tipRef = useRef(null);
 
@@ -58,6 +65,68 @@ export default function AssignmentPage({ onNavigate }) {
 
   const { y, m } = ym;
   const prefix = `${y}-${pad(m + 1)}`;
+
+  useEffect(() => {
+    let alive = true;
+    const last = new Date(y, m + 1, 0).getDate();
+    api.getMemberSchedules(`${prefix}-01`, `${prefix}-${pad(last)}`)
+      .then(rows => { if (alive) setMsched(rows || []); })
+      .catch(err => { if (alive) { setMsched([]); addToast(`休暇・外出などの予定を読み込めませんでした：${err.message}`, 'error'); } });
+    return () => { alive = false; };
+  }, [prefix]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 「user_id|日付」→ その日の予定
+  const msByKey = useMemo(() => {
+    const map = {};
+    msched.forEach(r => { (map[`${r.user_id}|${r.date}`] ??= []).push(r); });
+    Object.values(map).forEach(list => list.sort((a, b) =>
+      MEMBER_SCHEDULE_KINDS.findIndex(k => k.key === a.kind) - MEMBER_SCHEDULE_KINDS.findIndex(k => k.key === b.kind)));
+    return map;
+  }, [msched]);
+
+  // 自分の行（CS部員）か、管理者なら全員の行に登録できる
+  const canEditRow = r => !!r.id && (user.role === 'admin' || (user.role === 'cs' && r.id === user.id));
+  const openMsDialog = (r, date) => { setTip(null); setMsDialog({ row: r, date }); };
+  // セルのダブルクリック（PC）／ダブルタップ（スマホ）。案件や予定のチップの上は対象外（それぞれのクリック動作を優先）
+  const onCellDoubleClick = (r, date, ev) => {
+    if (!canEditRow(r) || ev.target.closest('.asg-chip, .asg-ms')) return;
+    openMsDialog(r, date);
+  };
+  const onCellPointerUp = (r, date, ev) => {
+    if (ev.pointerType !== 'touch' || !canEditRow(r) || ev.target.closest('.asg-chip, .asg-ms')) return;
+    const key = `${r.id}|${date}`;
+    const now2 = Date.now();
+    if (lastTapRef.current.key === key && now2 - lastTapRef.current.at < DOUBLE_TAP_MS) {
+      lastTapRef.current = { key: '', at: 0 };
+      ev.preventDefault();
+      openMsDialog(r, date);
+    } else {
+      lastTapRef.current = { key, at: now2 };
+    }
+  };
+
+  const saveMs = async (item, data) => {
+    try {
+      if (item) {
+        const updated = await api.updateMemberSchedule(item.id, data);
+        setMsched(list => list.map(x => (x.id === item.id ? updated : x)));
+        addToast('予定を変更しました', 'success');
+      } else {
+        const created = await api.createMemberSchedule(data);
+        setMsched(list => [...list, created]);
+        addToast('予定を登録しました', 'success');
+      }
+      return true;
+    } catch (err) { addToast(err.message, 'error'); return false; }
+  };
+  const deleteMs = async (item) => {
+    try {
+      await api.deleteMemberSchedule(item.id);
+      setMsched(list => list.filter(x => x.id !== item.id));
+      addToast('予定を削除しました', 'success');
+      return true;
+    } catch (err) { addToast(err.message, 'error'); return false; }
+  };
   const days = useMemo(() => {
     const n = new Date(y, m + 1, 0).getDate();
     return Array.from({ length: n }, (_, i) => {
@@ -74,7 +143,7 @@ export default function AssignmentPage({ onNavigate }) {
   members.forEach(u => { areaOf[u.display_name] = u.area || '東京'; });
   const rows = members
     .filter(u => area === 'all' || (u.area || '東京') === area)
-    .map(u => ({ name: u.display_name, area: u.area || '東京' }));
+    .map(u => ({ id: u.id, name: u.display_name, area: u.area || '東京' }));
   if (area === 'all') {
     const extra = [...new Set(monthEntries.map(e => e.member))]
       .filter(n => n !== UNASSIGNED && !(n in areaOf)).sort();
@@ -193,6 +262,9 @@ export default function AssignmentPage({ onNavigate }) {
         <span><i className="lg-sat" />土曜</span>
         <span><i className="lg-sun" />日曜・祝日</span>
         <span><i className="lg-blocked" />予定不可日</span>
+        <span><i className="lg-ms-off" />休み</span>
+        <span><i className="lg-ms-away" />外出・出張</span>
+        <span><i className="lg-ms-remote" />在宅勤務</span>
       </div>
 
       {loading ? (
@@ -226,10 +298,11 @@ export default function AssignmentPage({ onNavigate }) {
                 const okCount = new Set(mine.filter(e => e.kind !== 'tentative').map(e => e.p.id)).size;
                 const tentCount = new Set(mine.filter(e => e.kind === 'tentative').map(e => e.p.id)).size;
                 return (
-                  <tr key={r.name}>
+                  <tr key={r.id || r.name} className={user.role === 'cs' && r.id === user.id ? 'asg-own-row' : undefined}>
                     <th className="asg-mem" scope="row">
                       <div className="asg-mem-in">
                         <b className={r.name === UNASSIGNED ? 'asg-unassigned' : ''}>{memberLabel(r)}</b>
+                        {user.role === 'cs' && r.id === user.id && <span className="asg-you">あなた</span>}
                         {r.area && <span className="asg-area">{r.area}</span>}
                         {r.unknown && <span className="asg-area">登録なし</span>}
                         <div className="asg-count">確定 {okCount}・仮 {tentCount}</div>
@@ -239,11 +312,28 @@ export default function AssignmentPage({ onNavigate }) {
                       const list = mine.filter(e => e.date === x.k)
                         .sort((a, b) => (a.time || '99').localeCompare(b.time || '99'));
                       const blk = (blockedByDate[x.k] || []).find(b => r.area && b.area === r.area);
+                      const editable = canEditRow(r);
+                      const msList = r.id ? (msByKey[`${r.id}|${x.k}`] || []) : [];
                       return (
                         <td key={x.k}
-                          className={`${x.cls ? `asg-${x.cls}` : ''}${x.k === todayKey ? ' asg-today' : ''}${blk ? ' asg-blocked' : ''}`}
-                          title={blk ? `予定不可${blk.time_from ? ` ${blk.time_from}〜${blk.time_to}` : ''}${blk.reason ? `：${blk.reason}` : ''}` : undefined}>
+                          className={`${x.cls ? `asg-${x.cls}` : ''}${x.k === todayKey ? ' asg-today' : ''}${blk ? ' asg-blocked' : ''}${editable ? ' asg-editable' : ''}`}
+                          title={blk ? `予定不可${blk.time_from ? ` ${blk.time_from}〜${blk.time_to}` : ''}${blk.reason ? `：${blk.reason}` : ''}` : (editable ? 'ダブルクリックで年休・外出などを登録' : undefined)}
+                          onDoubleClick={editable ? ev => onCellDoubleClick(r, x.k, ev) : undefined}
+                          onPointerUp={editable ? ev => onCellPointerUp(r, x.k, ev) : undefined}>
                           <div className="asg-cell">
+                            {msList.map(ms => {
+                              const kd = MS_KIND[ms.kind] || { label: ms.kind, tone: 'away' };
+                              return (
+                                <button key={ms.id} type="button" className={`asg-ms ${kd.tone}`}
+                                  onClick={editable ? () => openMsDialog(r, x.k) : undefined}
+                                  title={`${kd.label}${ms.note ? `：${ms.note}` : ''}（登録：${ms.created_by || '—'}）`}
+                                  aria-label={`${r.name}さん ${kd.label}${ms.note ? ` ${ms.note}` : ''}${editable ? '（押すと変更できます）' : ''}`}
+                                  style={editable ? undefined : { cursor: 'default' }}>
+                                  <span className="asg-ms-label">{kd.label}</span>
+                                  {ms.note && <span className="asg-ms-note">{ms.note}</span>}
+                                </button>
+                              );
+                            })}
                             {list.map((e, i) => (
                               <Chip key={`${e.p.id}-${e.cand?.id || 'c'}-${i}`} e={e}
                                 onEnter={ev => showTip(e, ev)} onLeave={() => setTip(null)} onOpen={() => openDetail(e)} />
@@ -274,8 +364,17 @@ export default function AssignmentPage({ onNavigate }) {
       )}
 
       <div className="list-hint">
-        PCは案件にカーソルを合わせると概要、クリックで詳細を表示します。スマホは案件をタップしてください。表は左右にスクロールできます。
+        PCは案件にカーソルを合わせると概要、クリックで詳細を表示します。スマホは案件をタップしてください。表は左右にスクロールできます。<br />
+        {user.role === 'admin'
+          ? '各CS部員の行の日付欄をダブルクリック（スマホはダブルタップ）すると、年休・外出などの予定を登録できます。'
+          : '自分の行の日付欄をダブルクリック（スマホはダブルタップ）すると、年休・外出などの予定を登録できます。'}
       </div>
+
+      {msDialog && (
+        <MemberScheduleDialog row={msDialog.row} date={msDialog.date}
+          items={msByKey[`${msDialog.row.id}|${msDialog.date}`] || []}
+          onSave={saveMs} onDelete={deleteMs} onClose={() => setMsDialog(null)} />
+      )}
 
       {tip && (
         <div className="asg-tip" ref={tipRef} role="tooltip">
@@ -383,6 +482,120 @@ function DetailDialog({ e, onClose, onOpenProject }) {
         <div className="asg-dialog-foot">
           <button className="btn btn-ghost" onClick={onClose}>閉じる</button>
           <button className="btn btn-primary" onClick={onOpenProject}>案件詳細を開く</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── 案件以外の予定（年休・外出など）の登録ダイアログ ─────────────
+// その日の登録済みの予定の一覧と、追加・変更・削除のフォーム
+function MemberScheduleDialog({ row, date, items, onSave, onDelete, onClose }) {
+  const [editing, setEditing] = useState(null);     // 変更中の予定（null＝新規追加）
+  const [kind, setKind] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirmDel, setConfirmDel] = useState(null);
+  const usedKinds = new Set(items.filter(i => i.id !== editing?.id).map(i => i.kind));
+  const full = !editing && items.length >= 3; // サーバー側の上限（1日3件）と同じ
+
+  useEffect(() => {
+    const onKey = ev => { if (ev.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const startEdit = it => { setEditing(it); setKind(it.kind); setNote(it.note || ''); setConfirmDel(null); };
+  const reset = () => { setEditing(null); setKind(''); setNote(''); };
+
+  const submit = async ev => {
+    ev.preventDefault();
+    if (!kind || busy) return;
+    setBusy(true);
+    const ok = await onSave(editing, { user_id: row.id, date, kind, note: note.trim() });
+    setBusy(false);
+    if (ok) reset();
+  };
+  const remove = async it => {
+    setBusy(true);
+    const ok = await onDelete(it);
+    setBusy(false);
+    if (ok) { setConfirmDel(null); if (editing?.id === it.id) reset(); }
+  };
+
+  return (
+    <div className="asg-overlay" onClick={ev => { if (ev.target === ev.currentTarget) onClose(); }}>
+      <div className="asg-dialog" role="dialog" aria-modal="true" aria-labelledby="ms-title">
+        <div className="asg-dialog-head">
+          <div className="asg-dialog-id">{row.name}さん・{row.area}</div>
+          <div className="asg-dialog-title" id="ms-title">{fmtMD(date)}の予定</div>
+          <button className="asg-dialog-x" onClick={onClose} aria-label="閉じる">×</button>
+        </div>
+
+        <div className="ms-body">
+          {items.length > 0 && (
+            <ul className="ms-list" aria-label="登録済みの予定">
+              {items.map(it => {
+                const kd = MS_KIND[it.kind] || { label: it.kind, tone: 'away' };
+                return (
+                  <li key={it.id} className={`ms-item${editing?.id === it.id ? ' editing' : ''}`}>
+                    <span className={`asg-ms ${kd.tone} static`}><span className="asg-ms-label">{kd.label}</span></span>
+                    <span className="ms-item-text">
+                      {it.note || <span className="ms-muted">メモなし</span>}
+                      <span className="ms-muted ms-by">登録：{it.created_by || '—'}</span>
+                    </span>
+                    {confirmDel === it.id ? (
+                      <span className="ms-item-actions">
+                        <button type="button" className="btn btn-danger btn-sm" onClick={() => remove(it)} disabled={busy}>削除する</button>
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmDel(null)} disabled={busy}>やめる</button>
+                      </span>
+                    ) : (
+                      <span className="ms-item-actions">
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => startEdit(it)} disabled={busy}>変更</button>
+                        <button type="button" className="btn btn-ghost btn-sm ms-del" onClick={() => setConfirmDel(it.id)} disabled={busy}>削除</button>
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {full ? (
+            <p className="ms-muted" style={{ margin: '4px 0 0' }}>1日に登録できる予定は3件までです。変更するか、削除してから追加してください。</p>
+          ) : (
+            <form onSubmit={submit} className="ms-form">
+              <fieldset className="ms-kinds">
+                <legend>{editing ? '予定を変更' : '予定を追加'}</legend>
+                <div className="ms-kind-grid">
+                  {MEMBER_SCHEDULE_KINDS.map(k => {
+                    const used = usedKinds.has(k.key);
+                    return (
+                      <label key={k.key} className={`ms-kind ${k.tone}${kind === k.key ? ' on' : ''}${used ? ' used' : ''}`}>
+                        <input type="radio" name="ms-kind" value={k.key} checked={kind === k.key} disabled={used}
+                          onChange={() => setKind(k.key)} />
+                        {k.label}
+                        {used && <span className="ms-used">登録済</span>}
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+              <label className="ms-note-label" htmlFor="ms-note">
+                メモ（任意）<span className="num">{note.length} / {MEMBER_SCHEDULE_NOTE_MAX}</span>
+              </label>
+              <input id="ms-note" value={note} maxLength={MEMBER_SCHEDULE_NOTE_MAX} onChange={e => setNote(e.target.value)}
+                placeholder="外出先・時間帯など（例：品川 13時〜）" />
+              <div className="asg-dialog-foot" style={{ padding: '14px 0 0' }}>
+                {editing
+                  ? <button type="button" className="btn btn-ghost" onClick={reset} disabled={busy}>変更をやめる</button>
+                  : <button type="button" className="btn btn-ghost" onClick={onClose}>閉じる</button>}
+                <button type="submit" className="btn btn-primary" disabled={!kind || busy}>
+                  {busy ? '保存中…' : editing ? '変更を保存' : '登録する'}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       </div>
     </div>
