@@ -120,6 +120,11 @@
 - 時間重複：同じCS部員・同じ日に別案件があり、開始時刻が同じ、またはどちらかが時刻未定なら赤枠（候補日登録時の重複チェックと同じ考え方）
 - CS担当が未設定の候補日は「CS未割当」行、CS部員の登録が無い名前（削除済みなど）は「登録なし」付きの行に表示
 - サーバー変更なし：既存の `GET /api/projects`・`/api/cs-members`・`/api/blocked-dates` を画面側で集計（`client/src/pages/AssignmentPage.jsx`）
+- **案件以外の予定（年休・午前休・午後休・外出・出張・在宅勤務）**：自分の行の日付欄をダブルクリック（スマホはダブルタップ）で登録。メモ（任意・50文字）つき、1人1日3件まで、同じ種類の重複は不可。登録済みのラベルを押すと変更・削除
+  - 登録・変更・削除できるのは **本人の行のみ（CS部員）**。管理者は全員の行を操作できる。閲覧は管理者・CS部員のみ（営業は不可）
+  - 保存先は `member_schedules` テーブル（サーバー起動時に自動作成。Supabase での手作業は不要）。表示名の重複に備えて `user_id` で持つ
+  - API：`GET /api/member-schedules?from=&to=`、`POST /api/member-schedules`、`PUT/DELETE /api/member-schedules/:id`（権限チェックはサーバー側で実施）
+  - 種類を増やすときは `server/index.js` の `MEMBER_SCHEDULE_KINDS` と `client/src/constants.js` の `MEMBER_SCHEDULE_KINDS` の両方に追加する
 
 ### メール通知
 - Gmail API（OAuth2）でメール送信。各通知には **案件をワンタップで直接開けるボタン付きリンク**（`https://delivery-scheduler-c4cd.onrender.com/?p=案件ID`）を掲載。ログインしていない場合はログイン後に自動でその案件の詳細画面が開く
