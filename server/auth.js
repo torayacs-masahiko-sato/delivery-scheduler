@@ -480,10 +480,13 @@ function createAuth({ pool, bcrypt, express }) {
     if (/^\/users\/[^/]+\/mfa-reset$/.test(p)) return true;
     if (/^\/users\/[^/]+\/passkeys(\/|$)/.test(p)) return true;   // 他人の登録端末の確認・削除は管理者のみ
     if (method !== 'GET' && /^\/(users|cs-members|blocked-dates)(\/|$)/.test(p)) return true;
-    // 案件の管理者専用操作（候補日の追加・編集・削除・設定完了、確定後のCS変更、日程確定の催促）
-    if (/^\/projects\/[^/]+\/(candidates|cs-members|remind-confirm|reschedule|restore|extend-auto-cancel)(\/|$)/.test(p)) return true;
+    // 案件の管理者専用操作（日程確定の催促、キャンセルの取り消し、自動キャンセルの延長）
+    if (/^\/projects\/[^/]+\/(remind-confirm|restore|extend-auto-cancel)(\/|$)/.test(p)) return true;
     return false;
   };
+  // 候補日の追加・編集・削除・設定完了、確定後のCS変更、日程変更：管理者のほか、CS受注案件を登録したCS部員本人も可能。
+  // ここでは営業だけを止め、「本人かどうか」は各処理（server/index.js の canManageScheduleReq）で確認する
+  const isAdminOrCsOnly = (method, p) => /^\/projects\/[^/]+\/(candidates|cs-members|reschedule)(\/|$)/.test(p);
   async function guard(req, res, next) {
     if (PUBLIC.has(req.path)) return next();
     const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
@@ -504,6 +507,9 @@ function createAuth({ pool, bcrypt, express }) {
       return res.status(500).json({ error: 'サーバーエラーが発生しました' });
     }
     if (isAdminOnly(req.method, req.path) && req.auth.role !== 'admin') {
+      return res.status(403).json({ error: 'この操作は管理者のみ可能です' });
+    }
+    if (isAdminOrCsOnly(req.method, req.path) && req.auth.role !== 'admin' && req.auth.role !== 'cs') {
       return res.status(403).json({ error: 'この操作は管理者のみ可能です' });
     }
     next();
