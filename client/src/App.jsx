@@ -105,6 +105,8 @@ function AppInner() {
   const { user, logout } = useAuth();
   const { toasts, addToast } = useToast();
   const [page, setPage] = useState('dashboard');
+  // CS部員が「＋」を押した回数。担当表がこの値の変化を見て、受注案件の登録画面を開く
+  const [csRegisterReq, setCsRegisterReq] = useState(0);
   // 詳細画面の「戻る」で元の画面（ホーム・案件一覧・カレンダー）に戻るため、開く前の画面を覚えておく
   const [returnTo, setReturnTo] = useState('dashboard');
   const [detailId, setDetailId] = useState(null);
@@ -175,6 +177,13 @@ function AppInner() {
   const canAssign = user.role === 'admin' || user.role === 'cs';
   const isActive = key => page === key || (page === 'detail' && key === returnTo);
   const doLogout = () => { logout(); setPage('dashboard'); };
+  // 「＋」：CS部員は担当表の「受注案件を登録」を開く（候補日・確定を本人が行うため）。それ以外は通常の案件登録画面
+  const isCs = user.role === 'cs';
+  const openNew = () => {
+    if (isCs) { setPage('assign'); setCsRegisterReq(n => n + 1); }
+    else setPage('new');
+  };
+  const newLabel = isCs ? '受注案件を登録' : '案件を登録';
 
   return (
     <div className="app-shell">
@@ -189,7 +198,7 @@ function AppInner() {
           ))}
         </nav>
         <div className="topbar-right">
-          <button type="button" className="btn btn-primary btn-sm top-new" onClick={() => setPage('new')}><Icon name="plus" size={16} strokeWidth={2.4} />案件を登録</button>
+          <button type="button" className="btn btn-primary btn-sm top-new" onClick={openNew}><Icon name="plus" size={16} strokeWidth={2.4} />{newLabel}</button>
           <AccountMenu user={user} membersActive={page === 'users'}
             onMembers={() => setPage('users')} onSecurity={() => setShowSecurity(true)} onLogout={doLogout} />
         </div>
@@ -205,12 +214,12 @@ function AppInner() {
         )}
         {page === 'users' && user.role === 'admin' && <AdminUsersPage addToast={addToast} />}
         {page === 'list' && user.role === 'admin' && <ListPage onNavigate={navigate} addToast={addToast} />}
-        {page === 'assign' && canAssign && <AssignmentPage onNavigate={navigate} addToast={addToast} />}
+        {page === 'assign' && canAssign && <AssignmentPage onNavigate={navigate} addToast={addToast} registerRequest={csRegisterReq} onRegisterHandled={() => setCsRegisterReq(0)} />}
       </main>
 
       <nav className={`bottom-nav${page === 'detail' ? ' on-detail' : ''}`} aria-label="メインメニュー" style={{ gridTemplateColumns: `repeat(${NAV.length}, minmax(0, 1fr))` }}>
         {NAV.map(n => n.key === 'new' ? (
-          <button key={n.key} type="button" className={`nav-fab${page === 'new' ? ' active' : ''}`} onClick={() => setPage('new')} aria-label="案件を登録">
+          <button key={n.key} type="button" className={`nav-fab${page === 'new' ? ' active' : ''}`} onClick={openNew} aria-label={newLabel}>
             <Icon name="plus" size={24} strokeWidth={2.4} />
           </button>
         ) : (

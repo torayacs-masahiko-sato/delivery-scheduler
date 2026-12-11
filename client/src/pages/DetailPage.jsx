@@ -13,6 +13,9 @@ import { DELIVERY_LABELS, DELIVERY_ICONS, MAX_CS_PER_CANDIDATE } from '../consta
 import Icon from '../components/Icon';
 import MessageComposer, { findStamp } from '../components/MessageComposer';
 
+// 候補日の上限：CS受注案件は最大3件、通常の案件は希望候補日数（サーバー側と同じ）
+const candidateCap = p => (p?.origin === 'cs' ? 3 : (p?.candidate_days || 1));
+
 export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
   const { user } = useAuth();
   const [project, setProject] = useState(null);
@@ -241,7 +244,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
 
     // 編集モードでなければ希望日数の上限チェック
     if (!editingCandidateId) {
-      const maxDays = project.candidate_days || 1;
+      const maxDays = candidateCap(project);
       if ((project.candidates?.length || 0) >= maxDays) {
         addToast(`希望候補日数（${maxDays}日）を超えて登録することはできません`, 'error'); return;
       }
@@ -303,7 +306,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
 
   // 設定完了ボタン押下 → 不足チェック → 必要なら理由入力モーダル → API呼び出し
   const handleFinalizeCandidates = () => {
-    const maxDays = project.candidate_days || 1;
+    const maxDays = candidateCap(project);
     const currentCount = project.candidates?.length || 0;
     if (currentCount > maxDays) { addToast(`希望候補日数（${maxDays}日）を超えています。${currentCount - maxDays}件削除してください`, 'error'); return; }
     if (currentCount === 0) { addToast('候補日を1件以上登録してください', 'error'); return; }
@@ -440,24 +443,33 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
   const isAdmin = user.role === 'admin';
   // 本人の案件：担当営業 または 依頼した営業（日程確定で担当営業が変わっても、依頼した本人は引き続き見られる）
   const isOwner = user.role === 'sales' && (project.sales_rep === user.name || project.requested_by === user.name);
+  // CS受注案件（担当表から登録）を登録したCS部員本人。候補日・確定・日程変更・CS担当変更ができる
+  const isCsOrigin = project.origin === 'cs';
+  const isCsOwner = user.role === 'cs' && isCsOrigin && !!project.owner_user_id && project.owner_user_id === user.id;
+  // 日程を動かせる人：管理者、またはCS受注案件の本人
+  const canManage = isAdmin || isCsOwner;
+  // 担当者として基本情報・メッセージを扱える人
+  const isOwnerLike = isOwner || isCsOwner;
   const isCancelled = project.status === 'cancelled';
   const isConfirmed = project.status === 'confirmed';
   const isDelivered = project.status === 'delivered';
   const isPending = project.status === 'pending';
   const isScheduled = project.status === 'scheduled';
 
-  const canEditCandidates = isAdmin && !isCancelled && !isDelivered && !isConfirmed;
+  const canEditCandidates = canManage && !isCancelled && !isDelivered && !isConfirmed;
   const hasAnyCandidates = (project.candidates?.length || 0) > 0;
-  const canConfirm = hasAnyCandidates && (isOwner || isAdmin) && !isCancelled && !isConfirmed && !isDelivered;
+  const canConfirm = hasAnyCandidates && (isOwnerLike || isAdmin) && !isCancelled && !isConfirmed && !isDelivered;
   // リマインドは営業担当が管理者へ候補日設定を促すための機能なので、営業（担当者）のみ
   const canRemind = isPending && isOwner && !isAdmin;
   // 仮スケ設定済みの案件について、管理者が営業担当へ日程確定を催促できる
-  const canRemindConfirm = isScheduled && isAdmin && hasAnyCandidates;
+  // CS受注案件は営業がいないため対象外
+  const canRemindConfirm = isScheduled && isAdmin && hasAnyCandidates && !isCsOrigin;
   const canCancel = !isCancelled && !isDelivered;
 
   const cands = project.candidates || [];
-  const maxDays = project.candidate_days || 1;
-  const candidatesReady = cands.length === maxDays;
+  // CS受注案件は「希望候補日数」の依頼がないため、候補日は最大3件・1件以上あれば揃っている扱い（サーバー側と同じ）
+  const maxDays = isCsOrigin ? 3 : (project.candidate_days || 1);
+  const candidatesReady = isCsOrigin ? cands.length > 0 : cands.length === maxDays;
   const candidatesShort = cands.length < maxDays;
   const candidatesOver = cands.length > maxDays;
 
@@ -657,7 +669,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
         <button type="button" className="dt-back" onClick={onBack}><Icon name="chevronLeft" size={20} strokeWidth={2.2} />戻る</button>
         <DetailMenu items={[
           isAdmin && !isCancelled && { label: '案件情報を編集', icon: 'edit', onClick: () => setShowEditModal(true) },
-          isAdmin && isConfirmed && { label: '日程変更（リスケ）', icon: 'calendar', onClick: () => setShowReschedule(true) },
+          canManage && isConfirmed && { label: '日程変更（リスケ）', icon: 'calendar', onClick: () => setShowReschedule(true) },
           ...(isAdmin && !isCancelled ? Object.entries(STATUS_MAP)
             .filter(([key]) => key !== project.status && key !== 'cancelled')
             .map(([key, { label }]) => ({ label: `状態を「${label}」に変更`, icon: 'refresh', onClick: () => handleStatusChange(key), group: '管理者：状態の変更' })) : []),
@@ -676,7 +688,9 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
         <p className="dt-sub">
           <span>{project.project_type || '—'}</span>
           <span><Icon name={DELIVERY_ICONS[project.delivery_method] || 'car'} size={15} />{DELIVERY_LABELS[project.delivery_method] || '—'}</span>
-          <span><Icon name="user" size={15} />営業 {project.sales_rep}</span>
+          {isCsOrigin
+            ? <span className="cs-origin"><Icon name="wrench" size={13} />CS受注・{project.sales_rep}</span>
+            : <span><Icon name="user" size={15} />営業 {project.sales_rep}</span>}
         </p>
       </div>
       {!isCancelled && <ProgressSteps status={project.status} />}
@@ -703,7 +717,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
             {(project.cs_members||[]).length > 0 && (
               <div style={{ fontSize:'0.75rem',color:'var(--success)',marginTop:2 }}>CS担当：{project.cs_members.join('、')}</div>
             )}
-            {isAdmin && (
+            {canManage && (
               <div style={{ marginTop:8, display:'flex', gap:6, flexWrap:'wrap' }}>
                 <button
                   type="button"
@@ -835,7 +849,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
         {project.requested_by && project.requested_by !== project.sales_rep && (
           <div className="dt-row"><dt>依頼した営業</dt><dd>{project.requested_by}</dd></div>
         )}
-        <div className="dt-row"><dt>希望候補日数</dt><dd className="num">{maxDays}日分</dd></div>
+        {!isCsOrigin && <div className="dt-row"><dt>希望候補日数</dt><dd className="num">{maxDays}日分</dd></div>}
         {(project.cs_members||[]).length > 0 && !isConfirmed && (
           <div className="dt-row"><dt>CS担当者</dt><dd>{project.cs_members.join('、')}</dd></div>
         )}
@@ -845,7 +859,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
         {project.shortage_reason && (
           <div className="dt-row"><dt>不足理由</dt><dd style={{ color:'var(--warning)' }}>{project.shortage_reason}</dd></div>
         )}
-        {(isOwner || isAdmin) && (
+        {(isOwnerLike || isAdmin) && (
           <div className="dt-row">
             <dt>関連URL</dt>
             <dd>
@@ -859,11 +873,11 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
         <div className="dt-row"><dt>最終更新</dt><dd className="num">{formatDateTime(project.updated_at)}</dd></div>
       </dl>
 
-      {(project.memo || isOwner || isAdmin) && (
+      {(project.memo || isOwnerLike || isAdmin) && (
         <div className="card">
           <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom: project.memo ? 8 : 0 }}>
             <div className="section-title" style={{ marginBottom:0 }}>備考</div>
-            {(isOwner || isAdmin) && (
+            {(isOwnerLike || isAdmin) && (
               <button className="btn btn-ghost btn-sm" onClick={handleEditMemo} disabled={busy} style={{ padding:'2px 8px', fontSize:'0.72rem' }}>
                 {project.memo ? '編集' : '+ 追加'}
               </button>
@@ -871,7 +885,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
           </div>
           {project.memo ? (
             <div style={{ fontSize:'0.9rem',lineHeight:1.6 }}>{project.memo}</div>
-          ) : (isOwner || isAdmin) ? (
+          ) : (isOwnerLike || isAdmin) ? (
             <div style={{ fontSize:'0.85rem', color:'var(--text-sub)' }}>未登録</div>
           ) : null}
         </div>
@@ -888,8 +902,8 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
           <div style={{ display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12 }}>
             <div className="section-title" style={{ marginBottom:0 }}>{isConfirmed ? '確定スケジュール' : '候補日'}</div>
             <div style={{ display:'flex', gap:6, flexWrap:'wrap', justifyContent:'flex-end' }}>
-              {canEditCandidates && !editingCandidateId && (
-                // 希望候補日数の増減（−：登録済みの候補日数より少なくはできない）
+              {canEditCandidates && !editingCandidateId && !isCsOrigin && (
+                // 希望候補日数の増減（−：登録済みの候補日数より少なくはできない）。CS受注案件は最大3件固定のため出さない
                 <div style={{ display:'flex', alignItems:'center', gap:4, fontSize:'0.75rem', color:'var(--text-sub)', whiteSpace:'nowrap' }}>
                   候補日数
                   <button className="btn btn-ghost btn-sm" onClick={handleDecreaseMaxDays} aria-label="候補日数を1日減らす"
@@ -949,7 +963,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
                   onChange={e => { setNewCandidate(c => ({ ...c, time: e.target.value })); checkConflict(newCandidate.date, e.target.value); }} />
               </div>
               {/* 候補日ごとの営業メンバー選択（管理者のみ） */}
-              {isAdmin && salesUsers.length > 0 && (
+              {isAdmin && !isCsOrigin && salesUsers.length > 0 && (
                 <div className="form-group" style={{ marginBottom:8 }}>
                   <div style={{ fontSize:'0.72rem', color:'var(--text-sub)', marginBottom:6, fontWeight:600, textTransform:'none', letterSpacing:0 }}>
                     この候補日の営業メンバー
@@ -980,7 +994,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
                 </div>
               )}
               {/* 候補日ごとのCS部員選択（管理者のみ・必須） */}
-              {isAdmin && csMembers.length > 0 && (
+              {canManage && csMembers.length > 0 && (
                 <div className="form-group" style={{ marginBottom:8 }}>
                   <div style={{ fontSize:'0.72rem',color:'var(--text-sub)',marginBottom:6,fontWeight:600,textTransform:'none',letterSpacing:0 }}>
                     この候補日のCS部員 *（1〜{MAX_CS_PER_CANDIDATE}名）
@@ -1056,7 +1070,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
               <div style={{ flex:1 }}>
                 <div style={{ fontSize:'0.72rem',color:'var(--text-sub)',marginBottom:2 }}>{c.label}</div>
                 <div className="confirm-date">{formatCandDate(c)}</div>
-                {c.sales_rep && (
+                {c.sales_rep && !isCsOrigin && (
                   <div style={{ fontSize:'0.72rem',color:'var(--text-sub)',marginTop:3 }}>
                     {c.sales_rep}
                   </div>
@@ -1087,7 +1101,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
           ))}
 
           {/* 進捗表示・CS部員選択・設定完了ボタン（管理者のみ） */}
-          {!isConfirmed && isAdmin && (isPending || isScheduled) && (
+          {!isConfirmed && canManage && (isPending || isScheduled) && (
             <div style={{ marginTop:12 }}>
               {/* 進捗バー */}
               <div style={{
@@ -1128,7 +1142,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
       )}
 
       {/* メッセージ（営業⇔管理者のやり取り） */}
-      {(isOwner || isAdmin) && (
+      {(isOwnerLike || isAdmin) && (
         <div className="card" ref={chatRef} style={{ scrollMarginTop: 70 }}>
           <div className="section-title">メッセージ（営業・管理者間の連絡）</div>
           <div style={{ fontSize:'0.72rem', color:'var(--text-sub)', marginTop:-6, marginBottom:8 }}>
@@ -1150,7 +1164,7 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
                 <div key={m.id} className={`msg${mine ? ' mine' : ''}${stamp ? ' is-stamp' : ''}`}>
                   <div className="msg-meta">
                     <span className="msg-name">{m.sender_name}</span>
-                    <span className={`msg-role ${m.sender_role === 'admin' ? 'admin' : 'sales'}`}>{m.sender_role === 'admin' ? '管理者' : '営業'}</span>
+                    <span className={`msg-role ${m.sender_role === 'admin' ? 'admin' : m.sender_role === 'cs' ? 'cs' : 'sales'}`}>{m.sender_role === 'admin' ? '管理者' : m.sender_role === 'cs' ? 'CS' : '営業'}</span>
                     <span className="num">{formatDateTime(m.created_at)}</span>
                   </div>
                   {stamp ? (
@@ -1168,10 +1182,11 @@ export default function DetailPage({ projectId, onBack, addToast, onRefresh }) {
 
       {/* 画面下に固定する操作バー：その時点で一番やるべき操作を1つだけ大きく出す */}
       <ActionBar
-        messageCount={(isOwner || isAdmin) ? messages.length : null}
+        messageCount={(isOwnerLike || isAdmin) ? messages.length : null}
         onMessages={() => chatRef.current?.scrollIntoView({ behavior:'smooth', block:'start' })}
         primary={(() => {
           const toCands = () => candRef.current?.scrollIntoView({ behavior:'smooth', block:'start' });
+          if (isCsOwner && isScheduled && hasAnyCandidates) return { label: '候補日から日程を確定する', onClick: toCands, tone: 'success' };
           if (isAdmin && isPending) {
             if (cands.length) return { label: '候補日の設定完了（営業へ通知）', onClick: handleFinalizeCandidates, tone: 'success' };
             if (canEditCandidates) return { label: '候補日を追加する', onClick: () => {

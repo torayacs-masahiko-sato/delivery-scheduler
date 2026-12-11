@@ -4,6 +4,8 @@ export const UNASSIGNED = '__unassigned__';
 export const pad = n => String(n).padStart(2, '0');
 /** 月は0始まり（Date と同じ） */
 export const toKey = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
+// 担当営業の欄の表示（CS受注案件は営業がいないため「CS受注（名前）」と出す）
+export const salesText = p => (p?.origin === 'cs' ? `CS受注（${p.sales_rep}）` : (p?.sales_rep || '—'));
 export const todayKey = () => { const n = new Date(); return toKey(n.getFullYear(), n.getMonth(), n.getDate()); };
 
 // 期間指定（開始〜終了）を日付の配列に展開する。データ不備で無限に伸びないよう最大62日

@@ -1375,3 +1375,42 @@ textarea { resize: vertical; min-height: 80px; }
 .ms-used { font-size: 0.62rem; font-weight: 500; color: var(--text-sub); }
 .ms-note-label { display: flex; justify-content: space-between; }
 @media (max-width: 380px) { .ms-kind-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ══════════════════════════════════════════
+   担当表：受注案件の登録・予定「その他」
+   ══════════════════════════════════════════ */
+:root { --ms-other: #94a3b8; }
+[data-theme="light"] { --ms-other: #475569; }
+.asg-ms.other, .ms-kind.other { --ms-tone: var(--ms-other); }
+.ms-kind.other { grid-column: span 3; }
+@media (max-width: 380px) { .ms-kind.other { grid-column: span 2; } }
+.asg-reg-btn { min-height: 38px; }
+
+.cd-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin: 12px 20px 0; padding: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
+.cd-tab { min-height: 42px; border: 0; border-radius: 10px; background: none; color: var(--text-sub); font-size: 0.86rem; font-weight: 600; font-family: inherit; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.cd-tab.on { background: var(--accent); color: #fff; }
+.cd-tab:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.cd-tab-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: rgba(255,255,255,0.25); font-size: 0.68rem; display: inline-flex; align-items: center; justify-content: center; }
+.cd-tab:not(.on) .cd-tab-count { background: var(--overlay-hover); }
+
+.cp-form .form-group { margin-bottom: 14px; }
+.cp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cp-chip { position: relative; display: inline-flex; align-items: center; min-height: 38px; padding: 0 14px; margin: 0; border-radius: 99px; border: 1px solid var(--border-strong); background: var(--navy-lt); color: var(--text); font-size: 0.84rem; font-weight: 500; cursor: pointer; }
+.cp-chip input { position: absolute; opacity: 0; pointer-events: none; }
+.cp-chip.on { border-color: var(--accent); background: var(--tint-accent); color: var(--accent-lt); font-weight: 700; }
+.cp-chip:focus-within { box-shadow: var(--focus-ring); }
+.cp-mode { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+.cp-slot { padding: 12px; margin-bottom: 8px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); }
+.cp-slot-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 0.86rem; }
+.cp-slot-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cp-slot-field { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 0.74rem; }
+.cp-cs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.cp-cs-label { font-size: 0.74rem; color: var(--text-sub); margin-right: 2px; }
+.cp-cs-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--border-strong); background: var(--navy-lt); color: var(--text-sub); font-size: 0.82rem; font-family: inherit; cursor: pointer; }
+.cp-cs-btn.on { border-color: var(--success); background: var(--tint-success); color: var(--success-lt); font-weight: 700; }
+.cp-cs-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.cp-error { margin: 4px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--tint-danger); color: var(--danger-lt); font-size: 0.84rem; }
+/* CS受注案件の目印 */
+.cs-origin { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 99px; font-size: 0.68rem; font-weight: 700; background: var(--tint-success); color: var(--success-lt); }
+.asg-legend .lg-ms-other { background: color-mix(in srgb, var(--ms-other) 30%, transparent); border-color: transparent; }
+.msg-role.cs { background: rgba(45,212,191,0.16); color: var(--ms-away); }

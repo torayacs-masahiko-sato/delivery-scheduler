@@ -68,6 +68,8 @@ export const api = {
   createMemberSchedule: (data) => req('POST', '/member-schedules', data),
   updateMemberSchedule: (id, data) => req('PUT', `/member-schedules/${id}`, data),
   deleteMemberSchedule: (id) => req('DELETE', `/member-schedules/${id}`),
+  // CS部員が受注した案件を担当表から登録（候補日または確定日つき）
+  createCsProject: (data) => req('POST', '/cs-projects', data),
   getEmailSettings: () => req('GET', '/settings/email'),
   updateEmailSettings: (data) => req('PUT', '/settings/email', data),
   testEmail: () => req('POST', '/settings/email/test'),

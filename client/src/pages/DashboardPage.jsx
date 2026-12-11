@@ -285,7 +285,9 @@ function ProjectCard({ project, onNavigate, selectMode, selected, onToggleSelect
       <div className="pc-meta">
         <span>{project.project_type || '—'}</span>
         <span><Icon name={DELIVERY_ICONS[project.delivery_method] || 'car'} size={14} />{DELIVERY_LABELS[project.delivery_method] || '—'}</span>
-        <span><Icon name="user" size={14} />{project.sales_rep}</span>
+        {project.origin === 'cs'
+          ? <span className="cs-origin"><Icon name="wrench" size={12} />CS受注・{project.sales_rep}</span>
+          : <span><Icon name="user" size={14} />{project.sales_rep}</span>}
         <span className="pc-time">{relativeTime(project.updated_at)}</span>
       </div>
 
@@ -351,6 +353,10 @@ function buildActions(user, scoped, all) {
       .forEach(p => list.push({ key: `s${p.id}`, tone: 'accent', icon: 'clock', title: 'お客様と日程を決めて連絡する',
         sub: `${p.client_name}${p.auto_cancel?.enabled ? `・自動キャンセル ${fmtYmd(p.auto_cancel.deadline)}` : ''}`, to: ['detail', p.id] }));
   } else {
+    // CS部員：自分が受注した案件で、日程がまだ仮予約のもの（候補日から確定する）
+    all.filter(p => p.origin === 'cs' && p.owner_user_id === user.id && p.status === 'scheduled')
+      .forEach(p => list.push({ key: `o${p.id}`, tone: 'warn', icon: 'clock', title: '受注案件の日程を確定する',
+        sub: `${p.client_name}・候補日${(p.candidates || []).length}件`, to: ['detail', p.id] }));
     const today = todayKey();
     const end = new Date(); end.setDate(end.getDate() + 7);
     const endKey = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`;
@@ -374,7 +380,7 @@ function ActionPanel({ user, actions, scopeText, loading, onNavigate }) {
     <section className="home-head" aria-labelledby="home-title">
       <p className="home-date num">{now.getMonth() + 1}月{now.getDate()}日（{WD[now.getDay()]}）・{scopeText}</p>
       <h1 id="home-title" className="home-title">
-        {isCs ? '今後7日の担当' : '要対応'} <span className="num" style={{ color: actions.length ? (isCs ? 'var(--success-lt)' : 'var(--warning)') : 'var(--text-sub)' }}>{loading ? '—' : actions.length}</span> 件
+        {isCs ? '要対応・今後7日の担当' : '要対応'} <span className="num" style={{ color: actions.length ? (isCs ? 'var(--success-lt)' : 'var(--warning)') : 'var(--text-sub)' }}>{loading ? '—' : actions.length}</span> 件
       </h1>
       {!loading && (actions.length === 0 ? (
         <div className="action-empty"><Icon name="check" size={18} strokeWidth={2.4} />{isCs ? '今後7日の担当予定はありません' : '今すぐ対応が必要な案件はありません'}</div>

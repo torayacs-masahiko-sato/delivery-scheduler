@@ -14,5 +14,8 @@ export const MEMBER_SCHEDULE_KINDS = [
   { key: 'out',    label: '外出',     tone: 'away' },
   { key: 'trip',   label: '出張',     tone: 'away' },
   { key: 'remote', label: '在宅勤務', tone: 'remote' },
+  // その他：最適な項目がないとき、項目名を自由に書く（例：研修、健康診断）
+  { key: 'other',  label: 'その他',   tone: 'other' },
 ];
+export const MEMBER_SCHEDULE_LABEL_MAX = 10;
 export const MEMBER_SCHEDULE_NOTE_MAX = 50;
